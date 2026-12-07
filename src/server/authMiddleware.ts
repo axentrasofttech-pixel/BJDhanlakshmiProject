@@ -152,7 +152,7 @@ export function authenticateAdminOrBroadcast(req: any, res: any, next: any) {
     }
 
     const role = (user?.role || '').toLowerCase();
-    if (role !== 'admin' && role !== 'draw_operator') {
+    if (role !== 'admin') {
       return res.status(403).json({
         success: false,
         code: 'FORBIDDEN',
@@ -433,7 +433,7 @@ export function requireAdminAuth(req: any, res: any, next: any) {
     }
 
     const role = (user?.role || '').toLowerCase();
-    if (role !== 'admin' && role !== 'draw_operator') {
+    if (role !== 'admin') {
       return res.status(403).json({
         success: false,
         code: 'FORBIDDEN',

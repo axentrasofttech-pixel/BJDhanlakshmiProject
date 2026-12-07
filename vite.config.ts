@@ -53,11 +53,11 @@ export default defineConfig({
 
   server: {
     host: '0.0.0.0',
-    port: 5012,
+    port: 5002,
     allowedHosts: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:5012',
+        target: 'http://localhost:5002',
         changeOrigin: true,
       },
     },

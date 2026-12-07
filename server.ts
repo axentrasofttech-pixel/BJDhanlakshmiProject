@@ -714,7 +714,7 @@ async function migrateDB() {
 
 async function startServer() {
   const app = express();
-  const PORT = process.env.PORT || 5012;
+  const PORT = process.env.PORT || 3000;
 
   const server = http.createServer(app);
   const io = new SocketIOServer(server, {
