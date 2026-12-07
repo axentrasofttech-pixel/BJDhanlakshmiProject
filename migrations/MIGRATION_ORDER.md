@@ -43,6 +43,7 @@ Migrations must be executed in the following sequential order due to foreign key
 | **33** | `20261203_002_winners_unique_customer.up.sql` | `winners.uq_winners_customer` (UNIQUE customer_id) | `winners` | One win per customer for the whole campaign. PRE-CHECK: `SELECT customer_id, COUNT(*) FROM winners GROUP BY customer_id HAVING COUNT(*) > 1` must return 0 rows |
 | **34** | `20261203_003_winners_hierarchy_snapshot.up.sql` | `winners` & `winners_reverted` (`location_id`, `bsm_id`, `asm_id`, `rsm_id`, `zsm_id`, `reference_coupon_ids`) | `winners`, `winners_reverted` | Freezes hierarchy mapping & all reference coupon IDs at draw time; backfills existing rows |
 | **35** | `20261204_001_zsm_separate_sub_draw.up.sql` | `draw_batches.sub_draw` (+ `idx_draw_batches_sub_draw`), `zsm_draw_rules.gift_breakdown` (`separate_draw: "THAR"` on the Thar) | `draw_batches`, `zsm_draw_rules`, `prizes` | Diamond two draws per Diamond: 116 prizes (MAIN) then the Thar alone (THAR, unlocked after MAIN). Existing batches become MAIN |
+| **36** | `20261207_001_winner_sms_log.up.sql` | `winner_sms_log` | None | Winner SMS log (Admin Winners > Prize-wise): every attempt, provider response, admin; UNIQUE generated `sending_winner_id` = per-winner send lock |
 
 ## MariaDB 11.8.9 Compatibility Notes
 1. **Collation Compatibility**: All migrations use standard `utf8mb4` with `utf8mb4_unicode_ci` collation. The MySQL 8 specific `utf8mb4_0900_ai_ci` collation has been eliminated to ensure native execution on MariaDB 11.8.x without Error 1273.

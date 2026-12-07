@@ -12,6 +12,16 @@
  *   GET /api/admin/winners/export
  *   GET /api/admin/winners/locations         one row per location with winners (same filters)
  *   GET /api/admin/winners/locations/export  ?format=pdf|xlsx [&location_id] [&mask_mobiles=1] (streamed)
+ * Admin, Prize-wise tab (see winnersPrizeService.ts / winnerSmsService.ts):
+ *   GET  /api/admin/winners/prizes                    ?zsm_id&draw_level&search (prize name)
+ *   GET  /api/admin/winners/prizes/:prizeId           that prize's winners + SMS status
+ *   GET  /api/admin/winners/prizes/:prizeId/export    ?format=pdf|xlsx [&mask_mobiles=1]
+ *   GET  /api/admin/winners/sms/config                template + whether sending is allowed here
+ *   POST /api/admin/winners/:id/sms                   { resend? }  one winner
+ *   POST /api/admin/winners/sms/test                  { winner_id, mobile }  preview to any number
+ *   POST /api/admin/winners/prizes/:prizeId/sms-jobs  { include_sent?, winner_ids? }  bulk (background)
+ *   GET  /api/admin/winners/sms/jobs/latest           ?prize_id  running / last job (re-attach)
+ *   GET  /api/admin/winners/sms/jobs/:jobId           progress + summary
  */
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET, authenticateToken } from './authMiddleware';
@@ -27,6 +37,10 @@ import {
 } from './winnersQueryService';
 import { levelLabel } from '../utils/levelLabels';
 import { diamondDisplayName } from '../utils/diamondName';
+import {
+  PrizeFilters, filterDiamondName, listPrizeGroups, loadPrizeWinners, prizeExportFilename, streamPrizePdf, streamPrizeWorkbook,
+} from './winnersPrizeService';
+import { getSmsJob, latestSmsJob, sendTestSms, sendWinnerSms, startSmsJob, winnerSmsConfig } from './winnerSmsService';
 import { exportFilename, loadLocationGroups, locationOverview, streamLocationPdf, streamLocationWorkbook, streamWinnerPdf } from './winnersLocationService';
 
 const HIERARCHY_ROLES = ['ZSM', 'RSM', 'ASM', 'BSM'];
@@ -136,6 +150,8 @@ export function registerWinnersRoutes(app: any, pool: any) {
     }
   });
 
+  registerPrizeWiseRoutes(app, pool);
+
   app.get('/api/admin/winners/export', authenticateToken, async (req: any, res: any) => {
     try {
       const out = await exportWinnersWorkbook(pool, { kind: 'admin' }, parseWinnersFilters(req.query, { allowZsm: true }), {
@@ -192,4 +208,145 @@ export async function handleLocationExport(pool: any, req: any, res: any) {
     }
     fail(res, err, 'export winners by location');
   }
+}
+
+const SMS_OFF_MESSAGE = 'SMS sending is switched off on this server';
+
+function prizeFilters(query: any): PrizeFilters {
+  const f = parseWinnersFilters(query, { allowZsm: true });
+  return { zsmId: f.zsmId, drawLevel: f.drawLevel, prizeSearch: typeof query?.search === 'string' ? query.search : undefined };
+}
+const prizeIdOf = (v: unknown) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : 0;
+};
+const truthy = (v: unknown) => v === true || ['1', 'true', 'yes'].includes(String(v ?? '').toLowerCase());
+
+/** 403 body when sending is not allowed on this server (flags off or template missing). */
+function smsRefusal(res: any, reason: string) {
+  return res.status(403).json({
+    success: false,
+    code: reason === 'NOT_CONFIGURED' ? 'SMS_NOT_CONFIGURED' : 'SMS_DISABLED',
+    message: reason === 'NOT_CONFIGURED' ? 'The winner SMS template is not configured on this server' : SMS_OFF_MESSAGE,
+  });
+}
+
+function sendResultResponse(res: any, r: any) {
+  switch (r.outcome) {
+    case 'SENT': return res.json({ success: true, status: 'SENT', sent_at: r.sent_at, log_id: r.log_id });
+    case 'FAILED': return res.status(502).json({ success: false, code: 'SMS_FAILED', status: 'FAILED', message: r.error || 'SMS failed', log_id: r.log_id });
+    case 'ALREADY_SENT': return res.status(409).json({ success: false, code: 'ALREADY_SENT', status: 'SENT', sent_at: r.sent_at, message: 'This winner has already been sent the SMS' });
+    case 'IN_PROGRESS': return res.status(409).json({ success: false, code: 'IN_PROGRESS', status: 'SENDING', message: 'An SMS to this winner is being sent right now' });
+    case 'UNAVAILABLE': return res.status(503).json({ success: false, code: 'SMS_LOG_MISSING', message: 'Run the winner SMS migration (winner_sms_log) on this server' });
+    default: return smsRefusal(res, r.error);
+  }
+}
+
+export function registerPrizeWiseRoutes(app: any, pool: any) {
+  app.get('/api/admin/winners/prizes', authenticateToken, async (req: any, res: any) => {
+    try {
+      const data = await listPrizeGroups(pool, prizeFilters(req.query));
+      const cfg = winnerSmsConfig();
+      res.json({ success: true, ...data, sms: { enabled: cfg.enabled, reason: cfg.reason } });
+    } catch (err) { fail(res, err, 'load prizes'); }
+  });
+
+  app.get('/api/admin/winners/sms/config', authenticateToken, (_req: any, res: any) => {
+    const cfg = winnerSmsConfig();
+    res.json({ success: true, ...cfg, message: cfg.enabled ? '' : SMS_OFF_MESSAGE });
+  });
+
+  app.get('/api/admin/winners/prizes/:prizeId', authenticateToken, async (req: any, res: any) => {
+    const prizeId = prizeIdOf(req.params.prizeId);
+    if (!prizeId) return res.status(400).json({ success: false, message: 'Invalid prize id' });
+    try {
+      const data = await loadPrizeWinners(pool, prizeId, prizeFilters(req.query));
+      if (!data) return res.status(404).json({ success: false, message: 'Prize not found' });
+      const cfg = winnerSmsConfig();
+      res.json({ success: true, ...data, sms_config: { enabled: cfg.enabled, reason: cfg.reason, template: cfg.template, template_id: cfg.template_id, rate_per_sec: cfg.rate_per_sec } });
+    } catch (err) { fail(res, err, 'load prize winners'); }
+  });
+
+  app.get('/api/admin/winners/prizes/:prizeId/export', authenticateToken, async (req: any, res: any) => {
+    const prizeId = prizeIdOf(req.params.prizeId);
+    const format = String(req.query?.format || '').toLowerCase();
+    if (!prizeId) return res.status(400).json({ success: false, message: 'Invalid prize id' });
+    if (format !== 'pdf' && format !== 'xlsx') return res.status(400).json({ success: false, message: 'format must be pdf or xlsx' });
+    try {
+      const filters = prizeFilters(req.query);
+      const masked = truthy(req.query?.mask_mobiles);
+      const data = await loadPrizeWinners(pool, prizeId, filters, { maskMobiles: masked });
+      if (!data) return res.status(404).json({ success: false, message: 'Prize not found' });
+      if (!data.total) return res.status(404).json({ success: false, message: 'No winners to export for this prize' });
+      const opts = { masked, filters, diamondName: await filterDiamondName(pool, filters) };
+      res.setHeader('Content-Type', format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${prizeExportFilename(format, data.prize.prize_name)}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      if (data.truncated) res.setHeader('X-Export-Truncated', '1');
+      if (format === 'pdf') await streamPrizePdf(res, data, opts);
+      else await streamPrizeWorkbook(res, data, opts);
+    } catch (err: any) {
+      if (res.headersSent) { console.error('prize export error:', err); res.destroy?.(err); return; }
+      fail(res, err, 'export prize winners');
+    }
+  });
+
+  app.post('/api/admin/winners/sms/test', authenticateToken, async (req: any, res: any) => {
+    const cfg = winnerSmsConfig();
+    if (!cfg.enabled) return smsRefusal(res, cfg.reason);
+    const winnerId = prizeIdOf(req.body?.winner_id);
+    if (!winnerId) return res.status(400).json({ success: false, message: 'winner_id is required' });
+    try {
+      const w = await getAdminWinner(pool, winnerId);
+      if (!w) return res.status(404).json({ success: false, message: 'Winner not found' });
+      const r = await sendTestSms(pool, w, req.body?.mobile, req.user?.id ?? null);
+      if (r.outcome === 'SENT') return res.json({ success: true, status: 'SENT', log_id: r.log_id });
+      if (r.outcome === 'FAILED' && r.error === 'Invalid mobile number') return res.status(400).json({ success: false, code: 'INVALID_MOBILE', message: 'Enter a valid 10-digit mobile number' });
+      return sendResultResponse(res, r);
+    } catch (err) { fail(res, err, 'send test SMS'); }
+  });
+
+  app.get('/api/admin/winners/sms/jobs/latest', authenticateToken, (req: any, res: any) => {
+    res.json({ success: true, job: latestSmsJob(prizeIdOf(req.query?.prize_id) || undefined) });
+  });
+
+  app.get('/api/admin/winners/sms/jobs/:jobId', authenticateToken, (req: any, res: any) => {
+    const job = getSmsJob(String(req.params.jobId || ''));
+    if (!job) return res.status(404).json({ success: false, message: 'Job not found (the server may have restarted)' });
+    res.json({ success: true, job });
+  });
+
+  app.post('/api/admin/winners/:id/sms', authenticateToken, async (req: any, res: any) => {
+    const id = prizeIdOf(req.params.id);
+    if (!id) return res.status(400).json({ success: false, message: 'Invalid winner id' });
+    const cfg = winnerSmsConfig();
+    if (!cfg.enabled) return smsRefusal(res, cfg.reason);
+    try {
+      const w = await getAdminWinner(pool, id);
+      if (!w) return res.status(404).json({ success: false, message: 'Winner not found' });
+      sendResultResponse(res, await sendWinnerSms(pool, w, { adminId: req.user?.id ?? null, resend: truthy(req.body?.resend) }));
+    } catch (err) { fail(res, err, 'send winner SMS'); }
+  });
+
+  app.post('/api/admin/winners/prizes/:prizeId/sms-jobs', authenticateToken, async (req: any, res: any) => {
+    const prizeId = prizeIdOf(req.params.prizeId);
+    if (!prizeId) return res.status(400).json({ success: false, message: 'Invalid prize id' });
+    const cfg = winnerSmsConfig();
+    if (!cfg.enabled) return smsRefusal(res, cfg.reason);
+    try {
+      const data = await loadPrizeWinners(pool, prizeId, prizeFilters({ ...(req.body || {}), search: undefined }));
+      if (!data) return res.status(404).json({ success: false, message: 'Prize not found' });
+      let targets = data.winners;
+      if (Array.isArray(req.body?.winner_ids)) {
+        const only = new Set(req.body.winner_ids.map((x: unknown) => prizeIdOf(x)).filter(Boolean));
+        targets = targets.filter((w: any) => only.has(Number(w.id)));
+      }
+      if (!targets.length) return res.status(400).json({ success: false, message: 'No winners to send to' });
+      const job = startSmsJob(pool, { prizeId, winners: targets, includeSent: truthy(req.body?.include_sent), adminId: req.user?.id ?? null });
+      res.status(202).json({ success: true, job });
+    } catch (err: any) {
+      if (err?.code === 'JOB_RUNNING') return res.status(409).json({ success: false, code: 'JOB_RUNNING', message: err.message, job: err.job });
+      fail(res, err, 'start SMS job');
+    }
+  });
 }

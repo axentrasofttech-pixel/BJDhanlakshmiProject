@@ -307,7 +307,7 @@ export const COVER_PAGE_ROWS = rowsOn(COVER_HEADER_H);
 export const locationPageCount = (n: number) => (n <= FIRST_PAGE_ROWS ? 1 : 1 + Math.ceil((n - FIRST_PAGE_ROWS) / CONT_PAGE_ROWS));
 export const coverPageCount = (n: number) => (n <= COVER_PAGE_ROWS ? 1 : 1 + Math.ceil((n - COVER_PAGE_ROWS) / CONT_PAGE_ROWS));
 
-function findAsset(rel: string): string | null {
+export function findAsset(rel: string): string | null {
   // __dirname exists in the bundled server (CJS), not when run as ESM (tsx)
   const here = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
   const roots = [process.cwd(), path.join(process.cwd(), 'dist'), path.join(process.cwd(), 'public'), here, path.join(here, '..'), path.join(here, '../..')];

@@ -83,7 +83,7 @@ const avatarCls = (name: string) => {
   for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return AVATAR[h % AVATAR.length];
 };
-function Avatar(props: { name: string; size?: 'sm' | 'lg' }) {
+export function Avatar(props: { name: string; size?: 'sm' | 'lg' }) {
   const big = props.size === 'lg';
   return (
     <span aria-hidden="true" className={`shrink-0 inline-flex items-center justify-center rounded-full font-bold ${avatarCls(props.name)} ${big ? 'w-14 h-14 text-lg' : 'w-9 h-9 text-[13px]'}`}>
@@ -92,7 +92,7 @@ function Avatar(props: { name: string; size?: 'sm' | 'lg' }) {
   );
 }
 
-function PrizeIcon(props: { name: string; level: string; className?: string }) {
+export function PrizeIcon(props: { name: string; level: string; className?: string }) {
   const n = String(props.name || '').toLowerCase();
   const cls = props.className || 'w-4 h-4';
   if (/thar|alto|car/.test(n)) return <Car className={cls} />;

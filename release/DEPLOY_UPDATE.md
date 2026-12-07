@@ -24,8 +24,14 @@ It drops, truncates and deletes no data; stock values are only raised.
 ```
 DRAW_ENFORCE_LEVEL_ORDER=false
 DRAW_BULK_RESET_ENABLED=false
+
+# Winner SMS (Admin > Winners > Prize-wise). Sending stays OFF until both are set:
+# WINNER_NOTIFICATIONS_ENABLED=true and NOTIFICATIONS_DISABLED not true.
+WINNER_SMS_TEMPLATE="<the DLT-approved text, with {name} {prize} {location} {loan_no}>"
+WINNER_SMS_DLT_TEMPLATE_ID=<its DLT template id>
+# WINNER_SMS_RATE_PER_SEC=5
 ```
-Nothing else changes.
+The SMS uses the existing MSGCLUB_AUTH_KEY / MSGCLUB_SENDER_ID / MSGCLUB_ENTITY_ID.
 
 ## 5. Start and check
 1. `pm2 start ecosystem.config.cjs` (or `npm start`).

@@ -241,3 +241,57 @@ export async function sendCouponSms(params: SendCouponSmsParams): Promise<SmsSen
     };
   }
 }
+
+export interface SendTemplateSmsParams {
+  /** 10-digit Indian mobile. */
+  mobile: string;
+  /** The final message text (a DLT-approved template, already filled). */
+  message: string;
+  /** DLT template id (MsgClub `tmid`). */
+  templateId: string;
+}
+
+/**
+ * One SMS with an explicit message and DLT template id (MsgClub, same gateway and account as the
+ * coupon SMS). Used for the winner SMS of the admin Winners page. Unicode is used when the text is
+ * not plain ASCII (Marathi / Hindi). Never logs the auth key or the full mobile number.
+ */
+export async function sendTemplateSms(params: SendTemplateSmsParams): Promise<SmsSendResult> {
+  if (isNotificationsDisabled()) return { success: false, error: "NOTIFICATIONS_DISABLED" };
+  const authKey = process.env.MSGCLUB_AUTH_KEY || "";
+  if (!authKey) return { success: false, error: "MSGClub credentials missing" };
+  const mobile = String(params.mobile || "").replace(/\D/g, "");
+  if (mobile.length !== 10) return { success: false, error: "Invalid mobile number" };
+  const message = String(params.message || "").trim();
+  const templateId = String(params.templateId || "").trim();
+  if (!message || !templateId) return { success: false, error: "SMS template not configured" };
+
+  const queryParams: Record<string, string> = {
+    AUTH_KEY: authKey,
+    message,
+    senderId: process.env.MSGCLUB_SENDER_ID || "DLMEVB",
+    routeId: process.env.MSGCLUB_ROUTE_ID || "1",
+    mobileNos: mobile,
+    smsContentType: /^[\x00-\x7F]*$/.test(message) ? "english" : "unicode",
+    tmid: templateId,
+  };
+  if (process.env.MSGCLUB_ENTITY_ID) queryParams.entityid = process.env.MSGCLUB_ENTITY_ID;
+  try {
+    const response = await axios.get(process.env.MSGCLUB_ENDPOINT || "http://msg.msgclub.net/rest/services/sendSMS/sendGroupSms", {
+      params: queryParams,
+      timeout: 10000,
+      validateStatus: () => true,
+    });
+    const data = response.data;
+    const responseCode = data?.responseCode ? String(data.responseCode) : "";
+    const responseText = data?.response ? String(data.response) : "";
+    const ok = response.status === 200 && responseCode === "3001";
+    console.log(`[SMS][MSGCLUB][winner] ******${mobile.slice(-4)} tmid=${templateId} http=${response.status} code=${responseCode} ${ok ? "SENT" : "FAILED"}`);
+    return ok
+      ? { success: true, requestId: responseText, responseCode }
+      : { success: false, responseCode, error: responseText || `HTTP Status ${response.status}` };
+  } catch (error: any) {
+    console.error("[SMS][MSGCLUB][winner] request failed:", error?.message);
+    return { success: false, error: String(error?.message || "Request failed") };
+  }
+}

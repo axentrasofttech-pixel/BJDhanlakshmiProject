@@ -2,12 +2,14 @@
  * Admin Winners page (/admin/winners): all declared winners, filtered / searched / paged on the
  * server (Diamond, draw level, location, shop, prize, date range + search). Full mobile numbers,
  * loan number on every row; the summary and the Excel export follow the filters.
+ * Tabs: All winners · Location-wise · Prize-wise (per-prize winners, winner SMS, PDF / Excel).
  */
 import React, { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { List, MapPin, ShieldCheck } from 'lucide-react';
+import { Gift, List, MapPin, ShieldCheck } from 'lucide-react';
 import AdminWinnersExplorer from '../winners/AdminWinnersExplorer';
 import WinnersByLocation from '../winners/WinnersByLocation';
+import PrizeWiseWinners from '../winners/PrizeWiseWinners';
 
 const getAdminToken = (): string =>
   sessionStorage.getItem('admin_token') ||
@@ -19,10 +21,11 @@ const getAdminToken = (): string =>
 export const AdminWinnersListing: React.FC = () => {
   const { t } = useTranslation();
   const getToken = useCallback(() => getAdminToken(), []);
-  const [tab, setTab] = useState<'all' | 'location'>('all');
+  const [tab, setTab] = useState<'all' | 'location' | 'prize'>('all');
   const tabs = [
     { id: 'all' as const, label: t('winnersExplorer.tabAll'), Icon: List },
     { id: 'location' as const, label: t('winnersExplorer.tabLocation'), Icon: MapPin },
+    { id: 'prize' as const, label: t('prizeWise.tab'), Icon: Gift },
   ];
 
   return (
@@ -51,9 +54,9 @@ export const AdminWinnersListing: React.FC = () => {
           </button>
         ))}
       </div>
-      {tab === 'all'
-        ? <AdminWinnersExplorer getToken={getToken} />
-        : <WinnersByLocation getToken={getToken} />}
+      {tab === 'all' && <AdminWinnersExplorer getToken={getToken} />}
+      {tab === 'location' && <WinnersByLocation getToken={getToken} />}
+      {tab === 'prize' && <PrizeWiseWinners getToken={getToken} />}
     </div>
   );
 };
