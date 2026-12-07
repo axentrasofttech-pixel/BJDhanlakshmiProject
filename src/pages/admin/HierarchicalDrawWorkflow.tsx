@@ -33,6 +33,7 @@ import PrizeVideoReveal from '../../components/draw/PrizeVideoReveal';
 import ThankYouScreen from '../../components/draw/ThankYouScreen';
 import { operatorShowsThankYou, isThankYouPreview } from '../../utils/thankYou';
 import { firstVideoWinner, prizeVideoFor, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../../utils/prizeVideos';
+import { sortByPrizeDisplay, sortWinnersForDisplay } from '../../utils/prizeDisplayOrder';
 import { levelLabel, levelPluralLabel } from '../../utils/levelLabels';
 import { isJwtExpired, DRAW_OPERATOR_SESSION_KEYS } from '../../utils/authSession';
 import { countNoun } from '../../utils/plural';
@@ -1835,7 +1836,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const nextSequentialLevel: DrawLevel | null =
     activeLevel === 'BSM' ? 'ASM' : activeLevel === 'ASM' ? 'RSM' : activeLevel === 'RSM' ? 'ZSM' : null;
 
-  const winnersList: any[] = activeBatch?.revealedWinners || [];
+  // Display order only (prize order, then reveal order); WINNER # follows it
+  const winnersList: any[] = useMemo(() => sortWinnersForDisplay(activeBatch?.revealedWinners || []), [activeBatch?.revealedWinners]);
   const totalDeclared = activeBatch?.revealedWinnersCount || winnersList.length;
   const totalAllocated = activeBatch?.totalWinnersCount || winnersList.length;
 
@@ -2113,7 +2115,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                   {/* Winner # */}
                   <div className="flex items-center justify-between gap-2 min-w-0">
                     <span className="dl-badge dl-badge-accent shrink-0">
-                      WINNER #{w.reveal_order || idx + 1}
+                      WINNER #{idx + 1}
                     </span>
                   </div>
 
@@ -2583,7 +2585,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                         {popupPrizesPreview.length > 0 && (
                           <div className="space-y-3 pt-4 border-t dl-divider">
                             <div className="flex flex-wrap gap-2">
-                              {popupPrizesPreview.slice(0, 8).map((p: any, i: number) => {
+                              {sortByPrizeDisplay(popupPrizesPreview, (p: any) => ({ name: p.name, id: p.prize_id ?? p.id })).slice(0, 8).map((p: any, i: number) => {
                                 const rem = Number(p.remaining_quantity ?? p.available_quantity ?? 0);
                                 const needQty = Number(p.quantity || 1);
                                 const isShort = Boolean(p.missing_allocation) || rem < needQty;

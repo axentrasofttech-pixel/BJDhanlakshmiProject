@@ -34,6 +34,7 @@ import ThankYouScreen from '../components/draw/ThankYouScreen';
 import { liveShowsThankYou, isThankYouPreview } from '../utils/thankYou';
 import { levelLabel } from '../utils/levelLabels';
 import { prizeVideoFor, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../utils/prizeVideos';
+import { sortWinnersForDisplay } from '../utils/prizeDisplayOrder';
 import '../styles/draw-tokens.css';
 import { maskMobile } from '../utils/maskMobile';
 import { countNoun } from '../utils/plural';
@@ -119,6 +120,8 @@ export default function LiveScreen() {
   // Primary Draw State
   const [currentPrize, setCurrentPrize] = useState<any>(null);
   const [currentWinners, setCurrentWinners] = useState<any[]>([]);
+  // Winner lists in display order (prize order, then reveal order); the spotlight still uses currentWinners[0]
+  const displayWinners = useMemo(() => sortWinnersForDisplay(currentWinners), [currentWinners]);
   const [countdown, setCountdown] = useState<number | null>(null);
 
   // Batch Progress Metrics
@@ -1499,7 +1502,7 @@ export default function LiveScreen() {
                   All Announced Winners ({currentWinners.length})
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-                  {currentWinners.map((w, idx) => (
+                  {displayWinners.map((w, idx) => (
                     <div
                       key={w.id || w.coupon_id || idx}
                       className="p-2 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between text-left"
@@ -1546,7 +1549,7 @@ export default function LiveScreen() {
         <div className="flex-1 mx-3 sm:mx-6 overflow-hidden flex items-center justify-center">
           {currentWinners.length > 0 ? (
             <div className="flex items-center gap-2.5 overflow-hidden py-1" style={{ WebkitMaskImage: "linear-gradient(90deg, #000 92%, transparent)", maskImage: "linear-gradient(90deg, #000 92%, transparent)" }}>
-              {currentWinners.slice(0, 5).map((w, idx) => {
+              {displayWinners.slice(0, 5).map((w, idx) => {
                 const isLatest = idx === 0;
                 return (
                   <div

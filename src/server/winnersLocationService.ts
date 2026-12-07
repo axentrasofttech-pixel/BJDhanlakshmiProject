@@ -29,6 +29,7 @@ import {
 import { formatISTDateTime, getTodayIST } from '../utils/timezone';
 import { levelLabel } from '../utils/levelLabels';
 import { diamondDisplayName } from '../utils/diamondName';
+import { sortWinnersForDisplay } from '../utils/prizeDisplayOrder';
 
 export const EVENT_TITLE = 'Dhanlakshmi Mahaevents — Lucky Draw Winners';
 
@@ -50,7 +51,7 @@ const yieldLoop = () => new Promise<void>((r) => setImmediate(r));
 
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => String(x || '').trim()).filter(Boolean))];
 
-/** All filtered winners, grouped by location (sorted by name), newest winner first in each group. */
+/** All filtered winners, grouped by location (sorted by name); in each group by prize display order, then newest first. */
 export async function loadLocationGroups(
   pool: any,
   filters: WinnersFilters,
@@ -89,6 +90,8 @@ export async function loadLocationGroups(
   }
   const groups = [...byLoc.values()];
   for (const g of groups) {
+    // display order inside a location: prize order (utils/prizeDisplayOrder.ts), then newest first
+    g.winners = sortWinnersForDisplay(g.winners);
     g.total = g.winners.length;
     if (!g.diamond_name) g.diamond_name = uniq(g.winners.map((w) => w.diamond_name)).join(', ');
     g.silver_names = uniq(g.winners.map((w) => w.silver_name));
@@ -99,8 +102,9 @@ export async function loadLocationGroups(
     g.prize_counts = [...counts.entries()]
       .map(([prize_name, count]) => ({ prize_name, count }))
       .sort((a, b) => b.count - a.count || a.prize_name.localeCompare(b.prize_name));
-    g.last_declared_at = g.winners[0]?.declared_at || '';
-    g.last_declared_ist = g.winners[0]?.declared_at_ist || '';
+    const newest = g.winners.reduce((m: any, w: any) => (!m || String(w.declared_at) > String(m.declared_at) ? w : m), null);
+    g.last_declared_at = newest?.declared_at || '';
+    g.last_declared_ist = newest?.declared_at_ist || '';
   }
   groups.sort((a, b) => a.location_name.localeCompare(b.location_name, 'en', { sensitivity: 'base' }) || a.location_id - b.location_id);
   return { groups, truncated };

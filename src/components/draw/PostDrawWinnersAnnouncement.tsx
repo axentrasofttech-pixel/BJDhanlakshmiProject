@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import Confetti from './Confetti';
 import { exportToExcel, buildExportFilename } from '../../utils/excelExport';
+import { sortWinnersForDisplay } from '../../utils/prizeDisplayOrder';
 import { levelLabel } from '../../utils/levelLabels';
 import { countNoun } from '../../utils/plural';
 
@@ -73,7 +74,7 @@ export default function PostDrawWinnersAnnouncement({
   drawLevel,
   scopeName,
   totalWinnersCount,
-  winners,
+  winners: winnersProp,
   onBackToDraws,
   onBackToScopes,
   onRevertDraw,
@@ -86,6 +87,11 @@ export default function PostDrawWinnersAnnouncement({
   candidatesHash = null,
   winnersHash = null,
 }: PostDrawWinnersAnnouncementProps) {
+  // Display order only: prize order, then reveal order; # follows it (stored data unchanged)
+  const winners = useMemo(
+    () => sortWinnersForDisplay(winnersProp || []).map((w, i) => ({ ...w, reveal_order: i + 1 })),
+    [winnersProp]
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'CARDS' | 'GROUPED' | 'TABLE'>('CARDS');
   const [currentPage, setCurrentPage] = useState(1);

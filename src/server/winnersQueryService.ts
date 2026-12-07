@@ -19,6 +19,7 @@ import { buildRetailerSearchClause, normalizeRetailerSearch } from './retailerSe
 import { buildISTDateFilter, formatISTDateTime, getTodayIST } from '../utils/timezone';
 import { levelLabel } from '../utils/levelLabels';
 import { diamondDisplayName } from '../utils/diamondName';
+import { prizeDisplayRankSql } from '../utils/prizeDisplayOrder';
 
 export type WinnersScope =
   | { kind: 'admin' }
@@ -39,6 +40,15 @@ export interface WinnersFilters {
 const DRAW_LEVELS = ['BSM', 'ASM', 'RSM', 'ZSM'];
 const LOAN_EXPR = "COALESCE(NULLIF(TRIM(w.loan_number), ''), NULLIF(TRIM(cc.loan_number), ''), NULLIF(TRIM(c.loan_number), ''), '')";
 export const DECLARED_AT = 'COALESCE(db.completed_at, w.won_at)';
+
+/**
+ * Row order of a winners list. One location (location_id filter): prize display order
+ * (utils/prizeDisplayOrder.ts), then newest first; otherwise newest first. Display only.
+ */
+export function winnersOrderBy(filters: Pick<WinnersFilters, 'locationId'>): string {
+  const base = `${DECLARED_AT} DESC, w.id DESC`;
+  return filters.locationId ? `${prizeDisplayRankSql('p.name', 'p.id')} ASC, ${base}` : base;
+}
 
 const posInt = (v: unknown): number | undefined => {
   const n = parseInt(String(v ?? ''), 10);
@@ -253,7 +263,7 @@ export async function listWinners(
   const sum = await summary(pool, from, params);
   const withH = buildBase(scope, filters, { withFilters: true, withHierarchy: true });
   const [rows]: any = await pool.query(
-    `SELECT ${SELECT_COLUMNS}${HIERARCHY_COLUMNS} ${withH.from} ORDER BY ${DECLARED_AT} DESC, w.id DESC LIMIT ? OFFSET ?`,
+    `SELECT ${SELECT_COLUMNS}${HIERARCHY_COLUMNS} ${withH.from} ORDER BY ${winnersOrderBy(filters)} LIMIT ? OFFSET ?`,
     [...params, limit, offset]
   );
   const total = sum.total_winners;
@@ -354,7 +364,7 @@ export async function exportWinnersWorkbook(
   const { from, params } = buildBase(scope, filters);
   const withH = buildBase(scope, filters, { withFilters: true, withHierarchy: true });
   const [rows]: any = await pool.query(
-    `SELECT ${SELECT_COLUMNS}${HIERARCHY_COLUMNS} ${withH.from} ORDER BY ${DECLARED_AT} DESC, w.id DESC LIMIT ?`,
+    `SELECT ${SELECT_COLUMNS}${HIERARCHY_COLUMNS} ${withH.from} ORDER BY ${winnersOrderBy(filters)} LIMIT ?`,
     [...withH.params, EXPORT_MAX_ROWS]
   );
   const winners = rows.map((r: any) => mapRow(r, options.maskMobiles));
