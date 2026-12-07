@@ -2031,7 +2031,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
               prizeRevealLabel(winnersVideo.winner.prize_name, winnersVideo.winner.prize_id) === 'GRAND PRIZE WINNER' ? ' · GRAND PRIZE' : ''
             }`}
             scopeText={revealScopeText(activeScope?.scopeName) || activeScope?.bsmName || null}
-            hierarchyText={revealHierarchyText(winnersVideo.winner as any) || null}
+            hierarchyText={revealHierarchyText(winnersVideo.winner as any, activeScope?.drawLevel || activeLevel) || null}
             label={prizeRevealLabel(winnersVideo.winner.prize_name, winnersVideo.winner.prize_id)}
             customerName={winnersVideo.winner.customer_name || 'Dhanlakshmi Customer'}
             loanNumber={getWinnerLoanNumber(winnersVideo.winner) || null}

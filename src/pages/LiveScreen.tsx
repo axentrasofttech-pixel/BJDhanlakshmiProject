@@ -1026,7 +1026,7 @@ export default function LiveScreen() {
                 prizeRevealLabel(spotlightWinner.prize_name, spotlightWinner.prize_id) === 'GRAND PRIZE WINNER' ? ' · GRAND PRIZE' : ''
               }`}
               scopeText={revealScopeText(scopeName) || null}
-              hierarchyText={revealHierarchyText(spotlightWinner as any) || null}
+              hierarchyText={revealHierarchyText(spotlightWinner as any, drawLevel || 'ASM') || null}
               label={prizeRevealLabel(spotlightWinner.prize_name, spotlightWinner.prize_id)}
               customerName={spotlightWinner.customer_name || 'Valued Customer'}
               loanNumber={spotlightWinner.loan_number ? String(spotlightWinner.loan_number).trim() : null}

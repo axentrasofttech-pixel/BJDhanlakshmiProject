@@ -1,3 +1,4 @@
+import { levelLabel } from './levelLabels';
 /**
  * Prize videos for the winners display (operator screen, live screen, every synced device).
  *
@@ -66,13 +67,24 @@ export function revealScopeText(scopeName?: unknown): string {
   return String(scopeName || '').split(':')[0].trim();
 }
 
-/** The winner's own hierarchy for the reveal header: "Platinum: … · Gold: … · Silver: …" (server adds reveal_*_name). */
-export function revealHierarchyText(w?: {
-  reveal_platinum_name?: unknown; reveal_gold_name?: unknown; reveal_silver_name?: unknown;
-} | null): string {
+/**
+ * Line 3 of the reveal header: the winner's OTHER levels, top-down, always starting with Diamond and
+ * never repeating the draw's own level (line 2 already shows it):
+ *   Diamond draw  -> "Platinum: … · Gold: … · Silver: …"
+ *   Platinum draw -> "Diamond: … · Gold: … · Silver: …"
+ *   Gold draw     -> "Diamond: … · Platinum: … · Silver: …"
+ *   Silver draw   -> "Diamond: … · Platinum: … · Gold: …"
+ * Names as the server sends them (reveal_*_name: as stored in hierarchy_users, like the scope line).
+ */
+export function revealHierarchyText(
+  w?: { reveal_diamond_name?: unknown; reveal_platinum_name?: unknown; reveal_gold_name?: unknown; reveal_silver_name?: unknown } | null,
+  drawLevel?: string | null
+): string {
   if (!w) return '';
-  return ([['Platinum', w.reveal_platinum_name], ['Gold', w.reveal_gold_name], ['Silver', w.reveal_silver_name]] as const)
-    .map(([label, name]) => [label, String(name ?? '').trim()])
+  const own = String(drawLevel || '').trim().toUpperCase();
+  return ([['ZSM', w.reveal_diamond_name], ['RSM', w.reveal_platinum_name], ['ASM', w.reveal_gold_name], ['BSM', w.reveal_silver_name]] as const)
+    .filter(([code]) => code !== own)
+    .map(([code, name]) => [levelLabel(code), String(name ?? '').trim()])
     .filter(([, name]) => name)
     .map(([label, name]) => `${label}: ${name}`)
     .join(' · ');
