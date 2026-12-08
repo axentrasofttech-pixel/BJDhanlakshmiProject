@@ -1004,7 +1004,7 @@ export async function resolveApplicableRule(
   const matched = rules[0] || null;
   return {
     isEligible: Boolean(matched),
-    lockReason: matched ? null : `No rules configured for ${tierLevel} level`,
+    lockReason: matched ? null : `No rules configured for ${levelLabel(tierLevel)} level`,
     rule: matched
   };
 }

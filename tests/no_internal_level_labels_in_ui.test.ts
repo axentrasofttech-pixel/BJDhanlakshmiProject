@@ -28,6 +28,7 @@ import {
   campaignLevelLockReason,
   summarizeCampaignLevel,
   UPPER_LEVEL_FALLBACKS,
+  resolveApplicableRule,
 } from '../src/server/luckyDrawService';
 import { levelResetConfirmPhrase } from '../src/server/drawRevertService';
 
@@ -198,7 +199,7 @@ function auditDistBundle(): string[] {
   return violations;
 }
 
-function main() {
+async function main() {
   // 1. Helper mapping checks
   assert(levelLabel('BSM') === 'Silver', 'BSM -> Silver');
   assert(levelLabel('ASM') === 'Gold', 'ASM -> Gold');
@@ -236,12 +237,37 @@ function main() {
   assert(!LEVEL_WORD_RX.test(p.label), `progress label leaked code: "${p.label}"`);
   assert(p.label.startsWith('Silver: '), `progress label starts with Silver: "${p.label}"`);
 
-  const lock = campaignLevelLockReason('ASM', { BSM: p });
-  assert(Boolean(lock && !LEVEL_WORD_RX.test(lock)), `lockReason leaked code: "${lock}"`);
-  assert(
-    lock === 'Gold locked: 1 Silver location pending (Diamond 589: 1)',
-    `unexpected lockReason format: "${lock}"`
-  );
+  // The campaign lock message only exists when the level order is enforced
+  // (DRAW_ENFORCE_LEVEL_ORDER=true); check its text there, then restore the flag.
+  const savedOrderFlag = process.env.DRAW_ENFORCE_LEVEL_ORDER;
+  try {
+    process.env.DRAW_ENFORCE_LEVEL_ORDER = 'true';
+    const lock = campaignLevelLockReason('ASM', { BSM: p });
+    assert(Boolean(lock && !LEVEL_WORD_RX.test(lock)), `lockReason leaked code: "${lock}"`);
+    assert(
+      lock === 'Gold locked: 1 Silver location pending (Diamond 589: 1)',
+      `unexpected lockReason format: "${lock}"`
+    );
+    const none = campaignLevelLockReason('ASM', { BSM: { ...p, pending: 0, completed: 0 } });
+    assert(Boolean(none && !LEVEL_WORD_RX.test(none)), `no-completed lockReason leaked code: "${none}"`);
+    assert(
+      none === 'Gold locked: no Silver location has been completed yet',
+      `unexpected no-completed lockReason: "${none}"`
+    );
+    process.env.DRAW_ENFORCE_LEVEL_ORDER = 'false';
+    assert(campaignLevelLockReason('ASM', { BSM: p }) === null, 'no level order: no lock message');
+  } finally {
+    if (savedOrderFlag === undefined) delete process.env.DRAW_ENFORCE_LEVEL_ORDER;
+    else process.env.DRAW_ENFORCE_LEVEL_ORDER = savedOrderFlag;
+  }
+
+  // Server lock message for a level without configured rules (no DB: empty rule set)
+  const noRulesPool: any = { query: async () => [[]], execute: async () => [[]] };
+  for (const [lvl, word] of [['ASM', 'Gold'], ['RSM', 'Platinum'], ['ZSM', 'Diamond']] as const) {
+    const res = await resolveApplicableRule(noRulesPool, 589, lvl, 0);
+    assert(!LEVEL_WORD_RX.test(String(res.lockReason)), `rule lockReason(${lvl}) leaked code: "${res.lockReason}"`);
+    assert(res.lockReason === `No rules configured for ${word} level`, `unexpected rule lockReason(${lvl}): "${res.lockReason}"`);
+  }
 
   for (const lvl of ['ASM', 'RSM', 'ZSM'] as const) {
     assert(
@@ -275,4 +301,4 @@ function main() {
   console.log('PASS: No internal level codes (BSM/ASM/RSM/ZSM) found in user-facing UI or server messages.');
 }
 
-main();
+main().catch((e) => { console.error(e); process.exit(1); });
