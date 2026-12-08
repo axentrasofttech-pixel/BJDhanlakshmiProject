@@ -650,7 +650,8 @@
 .dl-reveal-lower {
   position: absolute;
   left: var(--dl-safe-x);
-  bottom: var(--dl-safe-y);
+  /* never under a phone / tablet home bar either */
+  bottom: max(var(--dl-safe-y), env(safe-area-inset-bottom, 0px));
   /* leaves the bottom-right corner to the NEXT pill */
   max-width: min(64vw, 1180px);
   width: min(64vw, 1180px); /* the name fits to this width */
@@ -706,11 +707,18 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.2em 0.6em;
-  font-size: clamp(20px, 1.95vw, 36px); /* +50%; wraps to a 2nd line on small screens */
+  /* +50%; wraps to a 2nd line rather than being cut; also limited by the height on short windows */
+  font-size: clamp(18px, min(1.95vw, 3.4vh), 36px);
+  line-height: 1.3;
+  padding-bottom: 0.08em; /* descenders (j, p, g) stay inside */
   font-weight: 600;
   color: rgba(255, 255, 255, 0.94);
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8);
   animation: dl-reveal-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--dl-reveal-at) + 0.6s) both;
+}
+.dl-reveal-detail > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .dl-reveal-detail .dl-mono {
   font-family: var(--dl-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);

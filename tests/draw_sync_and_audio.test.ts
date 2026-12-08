@@ -4,7 +4,7 @@
  *  - Socket.IO & /api/draw/live-state + /api/draw/clear auth for admin & draw_operator (blocking retailer/BSM)
  *  - BATCH_SPIN_TRIGGERED carries server spinStartedAt, spinDurationMs, and serverTime
  *  - Both HierarchicalDrawWorkflow & LiveScreen preload and play /assets/tick-tack.mp3 (looped) and /cheer.mp3 (once),
- *    respect mute, stop tick on landing/clear, show "Tap to enable sound" when blocked, and sync controller vs follower state.
+ *    respect mute, stop tick on landing/clear, unlock silently on the next click / the sound icon when blocked, and sync controller vs follower state.
  *
  * Run: npx tsx tests/draw_sync_and_audio.test.ts
  */
@@ -135,7 +135,7 @@ console.log('--- 4. Audio assets, preloading, no double-play & device sync UI --
   assert(live.includes('src="/assets/tick-tack.mp3" preload="auto" loop'), 'live screen preloads looped /assets/tick-tack.mp3');
   assert(!op.includes('/sounds/tick.mp3') && !live.includes('src="/tick.mp3"'), 'stale tick audio URLs removed from both screens');
 
-  assert(op.includes('Tap to enable sound') && live.includes('Tap to enable sound'), 'both screens provide non-blocking "Tap to enable sound" button on autoplay block');
+  assert(!op.includes('Tap to enable sound') && !live.includes('Tap to enable sound') && op.includes('useAudioUnlock(audioBlocked') && live.includes('useAudioUnlock(audioBlocked'), 'autoplay block: no floating pill; any click / the sound icon unlocks audio silently');
   assert(op.includes('lastSpinKeyRef') && live.includes('lastSpinKeyRef'), 'both screens deduplicate spins by batchId:spinStartedAt to prevent double-play');
   assert(op.includes('stopTickAudio();') && live.includes('stopAudio(tickAudioRef.current);'), 'both screens stop spinning sound immediately on landing/clear');
 

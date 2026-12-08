@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { SoundBlockedDot, primeAudio, useAudioUnlock } from '../../hooks/useAudioUnlock';
 import { io, Socket } from 'socket.io-client';
 import {
   Trophy,
@@ -614,26 +615,26 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     [isMuted]
   );
 
-  const handleEnableAudio = () => {
+  // Autoplay blocked: the next click / tap / key anywhere (or the sound icon) unlocks audio silently.
+  const unlockAudio = (unmute = false) => {
     setAudioBlocked(false);
-    setIsMuted(false);
-    if (winAudioRef.current) {
-      winAudioRef.current.play().then(() => {
-        winAudioRef.current?.pause();
-        if (winAudioRef.current) winAudioRef.current.currentTime = 0;
-      }).catch(() => {});
-    }
-    if (tickAudioRef.current) {
-      if (isSpinningRef.current) {
-        tickAudioRef.current.loop = true;
-        tickAudioRef.current.play().catch(() => {});
+    if (unmute) setIsMuted(false);
+    primeAudio(winAudioRef.current);
+    const tick = tickAudioRef.current;
+    if (tick) {
+      if (isSpinningRef.current && (unmute || !isMuted)) {
+        tick.loop = true;
+        tick.play().catch(() => {});
       } else {
-        tickAudioRef.current.play().then(() => {
-          tickAudioRef.current?.pause();
-          if (tickAudioRef.current) tickAudioRef.current.currentTime = 0;
-        }).catch(() => {});
+        primeAudio(tick);
       }
     }
+  };
+  useAudioUnlock(audioBlocked, () => unlockAudio(false));
+  /** The existing sound icon: unlocks (and unmutes) while audio is blocked, else toggles mute. */
+  const handleSoundIcon = () => {
+    if (audioBlocked) unlockAudio(true);
+    else setIsMuted(!isMuted);
   };
 
   /** Winner-reveal cheer: once per batch, respecting the mute button. */
@@ -1709,11 +1710,14 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       </a>
       <button
         type="button"
-        onClick={() => setIsMuted(!isMuted)}
-        className="dl-icon-btn cursor-pointer"
-        title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+        onClick={handleSoundIcon}
+        className="dl-icon-btn cursor-pointer relative"
+        data-sound-toggle=""
+        data-audio-blocked={audioBlocked ? 'true' : undefined}
+        title={audioBlocked ? 'Sound is blocked by the browser: click to enable' : isMuted ? 'Unmute Sound' : 'Mute Sound'}
       >
         {isMuted ? <VolumeX className="w-5 h-5" style={{ color: 'var(--dl-danger)' }} /> : <Volume2 className="w-5 h-5" style={{ color: 'var(--dl-gold-300)' }} />}
+        {audioBlocked && <SoundBlockedDot />}
       </button>
       <button
         type="button"
@@ -1914,11 +1918,14 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     <>
             <button
               type="button"
-              onClick={() => setIsMuted(!isMuted)}
-              className="dl-icon-btn cursor-pointer"
-              title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+              onClick={handleSoundIcon}
+              className="dl-icon-btn cursor-pointer relative"
+              data-sound-toggle=""
+              data-audio-blocked={audioBlocked ? 'true' : undefined}
+              title={audioBlocked ? 'Sound is blocked by the browser: click to enable' : isMuted ? 'Unmute Sound' : 'Mute Sound'}
             >
               {isMuted ? <VolumeX className="w-5 h-5" style={{ color: 'var(--dl-danger)' }} /> : <Volume2 className="w-5 h-5" style={{ color: 'var(--dl-gold-300)' }} />}
+              {audioBlocked && <SoundBlockedDot />}
             </button>
             <button
               type="button"
@@ -1959,18 +1966,6 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
         variant={revealMode ? 'hero' : 'dim'}
         onFailed={setFailedVideoSrc}
       />
-
-      {/* Non-blocking autoplay unlock button (if browser blocks sound on a following device) */}
-      {audioBlocked && (
-        <button
-          type="button"
-          onClick={handleEnableAudio}
-          className="fixed bottom-6 left-6 z-50 px-4 py-2 rounded-full bg-gradient-to-r from-[#D4AF37] to-[#F5D77F] text-[#1a0205] font-black text-xs shadow-2xl flex items-center gap-2 cursor-pointer border-2 border-white"
-        >
-          <Volume2 className="w-4 h-4 text-[#1a0205]" />
-          <span>Tap to enable sound</span>
-        </button>
-      )}
 
       {/* Minimal Uncluttered Top Bar (the broadcast reveal has its own transparent header) */}
       {!revealMode && (

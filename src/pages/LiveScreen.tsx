@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { SoundBlockedDot, primeAudio, useAudioUnlock } from '../hooks/useAudioUnlock';
 import { io, Socket } from 'socket.io-client';
 import { useNavigate, Link } from 'react-router-dom';
 import {
@@ -291,27 +292,23 @@ export default function LiveScreen() {
     }
   }, [isMuted]);
 
-  const handleEnableAudio = () => {
+  // Autoplay blocked: the next click / tap / key anywhere (or the sound icon) unlocks audio silently.
+  const unlockAudio = (unmute = false) => {
     setAudioBlocked(false);
-    setIsMuted(false);
-    if (winAudioRef.current) {
-      winAudioRef.current.play().then(() => {
-        winAudioRef.current?.pause();
-        if (winAudioRef.current) winAudioRef.current.currentTime = 0;
-      }).catch(() => {});
-    }
-    if (tickAudioRef.current) {
-      if (isSpinningRef.current) {
-        tickAudioRef.current.loop = true;
-        tickAudioRef.current.play().catch(() => {});
+    if (unmute) setIsMuted(false);
+    primeAudio(winAudioRef.current);
+    const tick = tickAudioRef.current;
+    if (tick) {
+      if (isSpinningRef.current && (unmute || !isMuted)) {
+        tick.loop = true;
+        tick.play().catch(() => {});
       } else {
-        tickAudioRef.current.play().then(() => {
-          tickAudioRef.current?.pause();
-          if (tickAudioRef.current) tickAudioRef.current.currentTime = 0;
-        }).catch(() => {});
+        primeAudio(tick);
       }
     }
   };
+  useAudioUnlock(audioBlocked, () => unlockAudio(false));
+
 
   // Wheel Spin Completed Callback
   const handleWheelSpinEnd = useCallback((winnerSegment: WheelSegment) => {
@@ -1069,18 +1066,6 @@ export default function LiveScreen() {
       {/* Stage Floor Pedestal Illumination */}
       <div className="absolute bottom-12 inset-x-0 h-28 bg-[radial-gradient(ellipse_80%_60%_at_50%_100%,_rgba(212,175,55,0.15)_0%,_transparent_75%)] pointer-events-none z-[1]" />
 
-      {/* Audio Permission Toast (if browser autoplay blocked) */}
-      {audioBlocked && (
-        <button
-          type="button"
-          onClick={handleEnableAudio}
-          className="fixed bottom-16 left-6 z-50 px-4 py-2 rounded-full bg-gradient-to-r from-[#D4AF37] to-[#F5D77F] text-[#1a0205] font-black text-xs shadow-2xl flex items-center gap-2 animate-bounce cursor-pointer border-2 border-white"
-        >
-          <Volume2 className="w-4 h-4 text-[#1a0205]" />
-          <span>Tap to enable sound</span>
-        </button>
-      )}
-
       {/* ══════════════════════════════════════════════════════════════════════
           1. SPECTACULAR EVENT BROADCAST HEADER (Zero Admin Metadata)
           ══════════════════════════════════════════════════════════════════════ */}
@@ -1144,6 +1129,7 @@ export default function LiveScreen() {
           {/* Sound Toggle (Hotkey: M) */}
           <button
             onClick={() => {
+              if (audioBlocked) { unlockAudio(true); return; }
               const nextMuted = !isMuted;
               setIsMuted(nextMuted);
               if (nextMuted) {
@@ -1151,14 +1137,17 @@ export default function LiveScreen() {
                 stopAudio(winAudioRef.current);
               }
             }}
-            className={`p-2 rounded-xl border transition shadow-md flex items-center justify-center cursor-pointer ${
+            data-sound-toggle=""
+            data-audio-blocked={audioBlocked ? 'true' : undefined}
+            className={`relative p-2 rounded-xl border transition shadow-md flex items-center justify-center cursor-pointer ${
               isMuted
                 ? 'bg-red-950/60 border-red-800 text-red-300'
                 : 'bg-black/40 border-[#D4AF37]/40 text-[#F5D77F] hover:bg-[#D4AF37]/20'
             }`}
-            title={isMuted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
+            title={audioBlocked ? 'Sound is blocked by the browser: click to enable' : isMuted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
           >
             {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-[#F5D77F]" />}
+            {audioBlocked && <SoundBlockedDot />}
           </button>
 
           {/* Fullscreen Toggle (Hotkey: F) */}
