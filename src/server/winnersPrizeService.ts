@@ -14,6 +14,7 @@ import {
   EXPORT_MAX_ROWS,
   HIERARCHY_COLUMNS,
   SELECT_COLUMNS,
+  SHOP_CONTACT_COLUMN,
   WinnersFilters,
   buildBase,
   mapRow,
@@ -111,7 +112,7 @@ export async function loadPrizeWinners(pool: any, prizeId: number, f: PrizeFilte
   if (!prize) return null;
   const withH = buildBase({ kind: 'admin' }, baseFilters(f, prizeId), { withFilters: true, withHierarchy: true });
   const [rows]: any = await pool.query(
-    `SELECT ${SELECT_COLUMNS}${HIERARCHY_COLUMNS}, ${DIAMOND_ID} AS diamond_id ${withH.from}
+    `SELECT ${SELECT_COLUMNS}${HIERARCHY_COLUMNS}${SHOP_CONTACT_COLUMN}, ${DIAMOND_ID} AS diamond_id ${withH.from}
       ORDER BY ${DECLARED_AT} DESC, w.id DESC LIMIT ?`,
     [...withH.params, EXPORT_MAX_ROWS + 1]
   );

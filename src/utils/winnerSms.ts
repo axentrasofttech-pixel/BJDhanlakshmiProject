@@ -54,15 +54,27 @@ export function normalizeIndianMobile(raw: unknown): string {
   return /^[6-9]\d{9}$/.test(d) ? d : '';
 }
 
-/** Server settings that fill variables 6 and 8 (from .env). */
+/** Server settings (from .env): variable 6, and the fallback for variable 8. */
 export interface WinnerSmsSettings {
   collection_date: string;
+  /** WINNER_SMS_CONTACT_NUMBER: used only when the dealer (shop) has no valid number */
   contact_number: string;
+}
+
+/**
+ * Variable 8 ("संपर्क"): the winner's dealer (retailers.contact_no of the winning coupon's shop) as
+ * 10 digits; when the shop has no valid number, WINNER_SMS_CONTACT_NUMBER; '' when neither is valid.
+ */
+export function winnerSmsContact(w: { shop_contact?: string | null }, fallback: string): { number: string; source: 'shop' | 'fallback' | '' } {
+  const shop = normalizeIndianMobile(w?.shop_contact);
+  if (shop) return { number: shop, source: 'shop' };
+  const fb = normalizeIndianMobile(fallback);
+  return fb ? { number: fb, source: 'fallback' } : { number: '', source: '' };
 }
 
 /** The 8 template values of one winner row (as the winners API returns it), cleaned, in template order. */
 export function winnerSmsValues(
-  w: { customer_name?: string; coupon_code?: string; prize_name?: string; loan_number?: string; customer_mobile?: string; shop_name?: string },
+  w: { customer_name?: string; coupon_code?: string; prize_name?: string; loan_number?: string; customer_mobile?: string; shop_name?: string; shop_contact?: string | null },
   s: WinnerSmsSettings
 ): WinnerSmsValues {
   const mobile = normalizeIndianMobile(w.customer_mobile) || cleanSmsDigits(w.customer_mobile).slice(-10);
@@ -74,8 +86,7 @@ export function winnerSmsValues(
     customer_mobile: mobile,
     collection_date: cleanSmsText(s.collection_date),
     dealer_name: cleanSmsText(w.shop_name),
-    // a mobile written as +91 / 0 ... becomes its 10 digits; any other number: digits only
-    contact_number: normalizeIndianMobile(s.contact_number) || cleanSmsDigits(s.contact_number),
+    contact_number: winnerSmsContact(w, s.contact_number).number,
   };
 }
 

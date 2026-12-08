@@ -11,7 +11,8 @@
  * Variables, in order (each {#alp#} / {#num#} placeholder is filled left to right):
  *   1 customer name  2 coupon code  3 prize name  4 loan number  5 customer mobile (10 digits)
  *   6 prize collection date (env WINNER_SMS_COLLECTION_DATE)  7 shop / dealer name
- *   8 contact number (env WINNER_SMS_CONTACT_NUMBER)
+ *   8 contact number: the dealer (retailers.contact_no of the winning shop), 10 digits;
+ *     fallback env WINNER_SMS_CONTACT_NUMBER when the shop has no valid number
  */
 export const WINNER_SMS_TEMPLATE_NAME = 'Dhan-BJ-Win';
 export const WINNER_SMS_SENDER_ID = 'DLMEVB';

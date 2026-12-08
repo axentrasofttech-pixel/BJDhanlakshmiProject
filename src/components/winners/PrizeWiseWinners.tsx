@@ -16,7 +16,7 @@ import {
   Smartphone, Trophy, Users, X, XCircle,
 } from 'lucide-react';
 import { levelLabel } from '../../utils/levelLabels';
-import { normalizeIndianMobile, renderWinnerSms, smsPartCount } from '../../utils/winnerSms';
+import { normalizeIndianMobile, renderWinnerSms, smsPartCount, winnerSmsContact } from '../../utils/winnerSms';
 import {
   AdminWinnerRow, Avatar, LevelPill, PrizeIcon, WinnerDrawer, WinnersPager, hierarchyLine, hierarchyTitle, splitDateTime,
 } from './AdminWinnersTable';
@@ -34,7 +34,7 @@ export interface PrizeGroup {
   diamonds: DiamondCount[];
 }
 type SmsState = 'NOT_SENT' | 'SENDING' | 'SENT' | 'FAILED' | 'SCHEDULED';
-export type PrizeWinnerRow = AdminWinnerRow & { diamond_short?: string; sms_status: SmsState; sms_sent_at: string; sms_error: string; sms_scheduled_for?: string };
+export type PrizeWinnerRow = AdminWinnerRow & { diamond_short?: string; sms_status: SmsState; sms_sent_at: string; sms_error: string; sms_scheduled_for?: string; shop_contact?: string };
 export interface SmsConfig {
   enabled: boolean; reason: '' | 'SWITCHED_OFF' | 'NOT_CONFIGURED'; missing?: string[]; template: string; template_name?: string; template_id: string;
   content_type?: string; collection_date: string; contact_number: string; rate_per_sec: number; quiet_now?: boolean; resumes_at?: string;
@@ -732,6 +732,17 @@ export function SmsModal(props: {
   const first = targets[0] || one || props.winners[0];
   const message = first ? renderWinnerSms(first, { collection_date: props.cfg.collection_date, contact_number: props.cfg.contact_number }) : '';
   const parts = smsPartCount(message);
+  const contact = first ? winnerSmsContact(first, props.cfg.contact_number) : { number: '', source: '' as const };
+  const contactStats = useMemo(() => {
+    let fallback = 0;
+    let none = 0;
+    for (const w of targets) {
+      const c = winnerSmsContact(w, props.cfg.contact_number);
+      if (c.source === 'fallback') fallback++;
+      else if (!c.source) none++;
+    }
+    return { fallback, none };
+  }, [targets, props.cfg.contact_number]);
   const needsResendConfirm = !!one && one.sms_status === 'SENT';
   const canSend = targets.length > 0 && (!needsResendConfirm || confirmResend) && !busy;
 
@@ -797,6 +808,21 @@ export function SmsModal(props: {
             <div className="mt-1 text-[11px] text-slate-400 text-right tabular-nums" data-testid="sms-parts" data-parts={parts}>
               {t('prizeWise.smsParts', { chars: message.length, count: parts })}
             </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" data-testid="sms-contact" data-source={contact.source || 'none'}>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-600">{t('prizeWise.contactLabel')}</span>
+              <span className={`font-semibold tabular-nums ${contact.number ? 'text-slate-900' : 'text-red-600'}`} data-testid="sms-contact-number">{contact.number || t('prizeWise.contactNone')}</span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500 text-right truncate">
+              {contact.source === 'shop' ? t('prizeWise.contactFromShop', { shop: first?.shop_name || '' })
+                : contact.source === 'fallback' ? t('prizeWise.contactFallback')
+                  : t('prizeWise.contactMissing')}
+            </p>
+            {!one && (contactStats.fallback > 0 || contactStats.none > 0) && (
+              <p className="mt-1 text-xs text-amber-700" data-testid="sms-contact-stats">{t('prizeWise.contactStats', { fallback: contactStats.fallback, none: contactStats.none })}</p>
+            )}
           </div>
 
           {props.cfg.quiet_now && (

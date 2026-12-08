@@ -5,6 +5,7 @@
  *   C. gateway request (axios stubbed: never reaches MsgClub): tmid as text, smsContentType=unicode,
  *      promotional route, sender, message id + raw response returned
  *   D. flags off -> nothing sent; quiet hours (9 PM - 9 AM IST) -> SCHEDULED, sent at 9 AM
+ *   F. variable 8 = the dealer's (shop's) contact_no, fallback WINNER_SMS_CONTACT_NUMBER
  *   E. coupon SMS request unchanged (english/unicode by its own template rules)
  * Run: npx tsx tests/winner_sms_msgclub_template.test.ts
  */
@@ -26,7 +27,7 @@ import {
   WINNER_SMS_DLT_TEMPLATE_ID, WINNER_SMS_TEMPLATE_TEXT,
 } from '../src/config/winnerSmsTemplate';
 import {
-  cleanSmsDigits, cleanSmsText, fillWinnerSms, isUnicodeSms, renderWinnerSms, smsPartCount, winnerSmsValues,
+  cleanSmsDigits, cleanSmsText, fillWinnerSms, isUnicodeSms, renderWinnerSms, smsPartCount, winnerSmsContact, winnerSmsValues,
 } from '../src/utils/winnerSms';
 import { sendTemplateSms, sendCouponSms } from '../src/server/smsService';
 import {
@@ -86,7 +87,7 @@ function partA() {
   check(cleanSmsDigits('+91 98765-43210') === '919876543210' && cleanSmsDigits('a1b2') === '12', 'num values: digits only');
   const v = winnerSmsValues({ ...W, customer_mobile: '+91 99212 21009' }, { collection_date: '25/12/2026', contact_number: '+91 98765-43210' });
   check(v.customer_mobile === '9921221009', 'mobile variable = 10 digits (+91 dropped)', v.customer_mobile);
-  check(v.contact_number === '9876543210' && winnerSmsValues(W, { collection_date: '', contact_number: '020-2345 6789' }).contact_number === '02023456789', 'contact: +91 mobile -> 10 digits, other numbers digits only', v.contact_number);
+  check(v.contact_number === '9876543210' && winnerSmsValues(W, { collection_date: '', contact_number: '020-2345 6789' }).contact_number === '', 'fallback contact: +91 mobile -> 10 digits; not a 10-digit mobile -> unused', v.contact_number);
   const dirty = renderWinnerSms({ ...W, customer_name: 'Ra<m>esh {Patil}\n', shop_name: 'A|B^C~D' }, SETTINGS);
   check(!/[<>{}|^~\n]/.test(dirty.replace(/\{#/g, '')) && dirty.includes('अभिनंदन Ra m esh Patil! ') && dirty.includes('डीलरचे नाव A B C D.'), 'dirty values cleaned in the final text');
   const max = fillWinnerSms({ customer_name: 'x'.repeat(40), coupon_code: 'x'.repeat(40), prize_name: 'x'.repeat(40), loan_number: 'x'.repeat(40), customer_mobile: '9'.repeat(40), collection_date: 'x'.repeat(40), dealer_name: 'x'.repeat(40), contact_number: '9'.repeat(40) } as any);
@@ -279,6 +280,41 @@ async function partD() {
   _resetSmsJobsForTests();
 }
 
+async function partF() {
+  console.log('F. contact = dealer (shop) number');
+  const shopW = { ...W, shop_contact: '+91 99700 11223' };
+  check(winnerSmsContact(shopW, '9876543210').number === '9970011223' && winnerSmsContact(shopW, '9876543210').source === 'shop', "dealer's number used (10 digits, +91 dropped), env ignored");
+  const text = renderWinnerSms(shopW, SETTINGS);
+  check(text.endsWith('संपर्क: 9970011223. - Dhanlakshmi Mahaevents'), 'last variable = dealer number', text.slice(-50));
+  for (const bad of ['', null, '12345', '99700 1122', 'N/A', '5970011223']) {
+    const c = winnerSmsContact({ shop_contact: bad as any }, '+91 98765 43210');
+    if (c.number !== '9876543210' || c.source !== 'fallback') { check(false, `invalid shop number ${JSON.stringify(bad)} -> fallback`, JSON.stringify(c)); return; }
+  }
+  check(true, 'shop number missing / invalid -> WINNER_SMS_CONTACT_NUMBER fallback');
+  check(winnerSmsContact({ shop_contact: '' }, '').number === '' && winnerSmsContact({ shop_contact: '' }, '').source === '', 'neither -> no contact');
+
+  const keep = process.env.WINNER_SMS_CONTACT_NUMBER;
+  process.env.WINNER_SMS_CONTACT_NUMBER = '';
+  flags('true', 'false');
+  check(winnerSmsConfig().enabled && winnerSmsConfig().missing.length === 0, 'WINNER_SMS_CONTACT_NUMBER is optional (SMS still enabled)');
+  setWinnerSmsClock(() => IST(2026, 12, 8, 12, 0));
+  _resetSmsJobsForTests();
+  let pool = fakePool();
+  calls.length = 0;
+  const ok = await sendWinnerSms(pool, { ...W, id: 2001, shop_contact: '9970011223' }, { adminId: 1 });
+  check(ok.outcome === 'SENT' && calls.length === 1 && calls[0].message.endsWith('संपर्क: 9970011223. - Dhanlakshmi Mahaevents'), 'no env fallback: shop number sent');
+  const pv = winnerSmsMessage({ ...W, shop_contact: '9970011223' }, winnerSmsConfig());
+  check(pv.contact === '9970011223' && pv.contact_source === 'shop', 'server preview reports the contact + its source');
+  pool = fakePool();
+  calls.length = 0;
+  const none = await sendWinnerSms(pool, { ...W, id: 2002, shop_contact: 'N/A' }, { adminId: 1 });
+  check(none.outcome === 'FAILED' && /No dealer contact/.test(none.error || '') && calls.length === 0 && pool.rows[0]?.status === 'FAILED', 'no shop number and no fallback: not sent, logged FAILED');
+  const t = await sendTestSms(pool, { ...W, shop_contact: '' }, '9876543210', 1);
+  check(t.outcome === 'FAILED' && calls.length === 0, 'test SMS also refused without a contact');
+  process.env.WINNER_SMS_CONTACT_NUMBER = keep;
+  setWinnerSmsClock(null);
+}
+
 async function partE() {
   console.log('E. coupon SMS unchanged');
   flags('false', 'false');
@@ -294,6 +330,7 @@ async function partE() {
   partB();
   await partC();
   await partD();
+  await partF();
   await partE();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

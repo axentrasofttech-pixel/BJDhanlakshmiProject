@@ -5,13 +5,15 @@
  *
  * Config (server .env):
  *   WINNER_SMS_COLLECTION_DATE      variable 6, e.g. 25/12/2026            (required)
- *   WINNER_SMS_CONTACT_NUMBER       variable 8, digits                     (required)
+ *   WINNER_SMS_CONTACT_NUMBER       optional fallback for variable 8 ("संपर्क"), which is the
+ *                                   dealer's retailers.contact_no; used when the shop has no valid number
  *   MSGCLUB_WINNER_DLT_TEMPLATE_ID  MsgClub tmid; default 1177179663944744225
  *                                   (the older WINNER_SMS_DLT_TEMPLATE_ID is still read)
  *   MSGCLUB_WINNER_ROUTE_ID         promotional route; default MSGCLUB_ROUTE_ID
  *   WINNER_SMS_RATE_PER_SEC         bulk rate limit (default 5 per second)
  * Sending is allowed only when WINNER_NOTIFICATIONS_ENABLED=true and NOTIFICATIONS_DISABLED is not
- * true (and the two required values are set); otherwise every send is refused.
+ * true (and the collection date is set); otherwise every send is refused. A winner with no valid
+ * dealer number and no fallback is not sent (logged FAILED).
  *
  * Promotional template: nothing is sent between 9 PM and 9 AM IST. A send asked for in those hours
  * is queued and goes out at 9 AM ("Scheduled for 9 AM"); a bulk job waits and continues at 9 AM.
@@ -34,7 +36,7 @@ import crypto from 'crypto';
 import { isNotificationsDisabled } from './outboundGuard';
 import { isWinnerNotificationsEnabled } from './winnerNotificationService';
 import { sendTemplateSms, SendTemplateSmsParams, SmsSendResult } from './smsService';
-import { cleanSmsDigits, cleanSmsText, normalizeIndianMobile, renderWinnerSms, smsPartCount } from '../utils/winnerSms';
+import { cleanSmsText, normalizeIndianMobile, renderWinnerSms, smsPartCount, winnerSmsContact } from '../utils/winnerSms';
 import {
   WINNER_SMS_DLT_TEMPLATE_ID,
   WINNER_SMS_SENDER_ID,
@@ -46,7 +48,7 @@ export type WinnerSmsState = 'NOT_SENT' | 'SENDING' | 'SENT' | 'FAILED' | 'SCHED
 
 export interface WinnerSmsConfig {
   enabled: boolean;
-  /** '' when enabled; SWITCHED_OFF (flags) or NOT_CONFIGURED (collection date / contact number missing). */
+  /** '' when enabled; SWITCHED_OFF (flags) or NOT_CONFIGURED (collection date missing). */
   reason: '' | 'SWITCHED_OFF' | 'NOT_CONFIGURED';
   /** env keys still to set when NOT_CONFIGURED */
   missing: string[];
@@ -69,14 +71,15 @@ const envStr = (k: string) => String(process.env[k] ?? '').trim();
 
 export function winnerSmsConfig(): WinnerSmsConfig {
   const collectionDate = cleanSmsText(envStr('WINNER_SMS_COLLECTION_DATE'));
-  const contact = normalizeIndianMobile(envStr('WINNER_SMS_CONTACT_NUMBER')) || cleanSmsDigits(envStr('WINNER_SMS_CONTACT_NUMBER'));
+  // optional: only for winners whose dealer (shop) has no valid contact number
+  const contact = normalizeIndianMobile(envStr('WINNER_SMS_CONTACT_NUMBER'));
   const templateId =
     envStr('MSGCLUB_WINNER_DLT_TEMPLATE_ID').replace(/\D/g, '') ||
     envStr('WINNER_SMS_DLT_TEMPLATE_ID').replace(/\D/g, '') ||
     WINNER_SMS_DLT_TEMPLATE_ID;
   const rate = Number(process.env.WINNER_SMS_RATE_PER_SEC);
   const flagsOn = isWinnerNotificationsEnabled() && !isNotificationsDisabled();
-  const missing = [!collectionDate && 'WINNER_SMS_COLLECTION_DATE', !contact && 'WINNER_SMS_CONTACT_NUMBER'].filter(Boolean) as string[];
+  const missing = [!collectionDate && 'WINNER_SMS_COLLECTION_DATE'].filter(Boolean) as string[];
   const reason: WinnerSmsConfig['reason'] = !flagsOn ? 'SWITCHED_OFF' : missing.length ? 'NOT_CONFIGURED' : '';
   const resume = quietUntil();
   return {
@@ -100,8 +103,11 @@ export function winnerSmsConfig(): WinnerSmsConfig {
 /** The exact message for one winner + its SMS part count (what the preview shows and what is sent). */
 export function winnerSmsMessage(w: any, cfg: WinnerSmsConfig = winnerSmsConfig()) {
   const message = renderWinnerSms(w || {}, { collection_date: cfg.collection_date, contact_number: cfg.contact_number });
-  return { message, parts: smsPartCount(message), chars: message.length };
+  const contact = winnerSmsContact(w || {}, cfg.contact_number);
+  return { message, parts: smsPartCount(message), chars: message.length, contact: contact.number, contact_source: contact.source };
 }
+
+const NO_CONTACT = 'No dealer contact number (shop has no valid number and WINNER_SMS_CONTACT_NUMBER is not set)';
 
 // ─── clock + quiet hours (promotional route) ──────────────────────────────────────────────────────
 
@@ -399,17 +405,18 @@ export async function sendWinnerSms(
   if (!cfg.enabled) return { outcome: 'DISABLED', error: cfg.reason };
   if (!(await smsLogReady(pool))) return { outcome: 'UNAVAILABLE', error: 'winner_sms_log table is missing' };
   const winnerId = Number(w?.id);
-  const { message, parts } = winnerSmsMessage(w, cfg);
+  const { message, parts, contact } = winnerSmsMessage(w, cfg);
   const mobile = normalizeIndianMobile(w?.customer_mobile);
   const base = [w?.customer_id ?? null, w?.prize_id ?? null, cfg.template_id, message, opts.jobId || null, opts.adminId ?? null];
 
-  if (!mobile) {
+  const refusal = !mobile ? 'Invalid mobile number' : !contact ? NO_CONTACT : '';
+  if (refusal) {
     const [r]: any = await pool.query(
       `INSERT INTO winner_sms_log (kind, winner_id, customer_id, prize_id, mobile, template_id, message, job_id, admin_id, status, provider_response)
-       VALUES ('WINNER', ?, ?, ?, ?, ?, ?, ?, ?, 'FAILED', 'Invalid mobile number')`,
-      [winnerId, base[0], base[1], short(w?.customer_mobile, 20), ...base.slice(2)]
+       VALUES ('WINNER', ?, ?, ?, ?, ?, ?, ?, ?, 'FAILED', ?)`,
+      [winnerId, base[0], base[1], mobile || short(w?.customer_mobile, 20), ...base.slice(2), refusal]
     );
-    return { outcome: 'FAILED', log_id: Number(r.insertId), error: 'Invalid mobile number', message, parts };
+    return { outcome: 'FAILED', log_id: Number(r.insertId), error: refusal, message, parts };
   }
 
   const resume = quietUntil();
@@ -488,7 +495,8 @@ export async function sendTestSms(pool: any, w: any, rawMobile: unknown, adminId
   if (!(await smsLogReady(pool))) return { outcome: 'UNAVAILABLE', error: 'winner_sms_log table is missing' };
   const mobile = normalizeIndianMobile(rawMobile);
   if (!mobile) return { outcome: 'FAILED', error: 'Invalid mobile number' };
-  const { message, parts } = winnerSmsMessage(w, cfg);
+  const { message, parts, contact } = winnerSmsMessage(w, cfg);
+  if (!contact) return { outcome: 'FAILED', error: NO_CONTACT, message, parts };
   const resume = quietUntil();
   if (resume) {
     const at = enqueue(

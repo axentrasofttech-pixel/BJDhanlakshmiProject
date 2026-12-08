@@ -27,9 +27,10 @@ DRAW_BULK_RESET_ENABLED=false
 
 # Winner SMS (Admin > Winners > Prize-wise), MsgClub template "Dhan-BJ-Win" (Marathi, Unicode).
 # Sending stays OFF until WINNER_NOTIFICATIONS_ENABLED=true, NOTIFICATIONS_DISABLED is not true
-# and both required values are set.
+# and WINNER_SMS_COLLECTION_DATE is set. "संपर्क" = the winner's dealer (shop contact_no);
+# WINNER_SMS_CONTACT_NUMBER is only the optional fallback for shops without a valid number.
 WINNER_SMS_COLLECTION_DATE=25/12/2026
-WINNER_SMS_CONTACT_NUMBER=<10-digit contact number>
+WINNER_SMS_CONTACT_NUMBER=<optional 10-digit fallback>
 MSGCLUB_WINNER_DLT_TEMPLATE_ID=1177179663944744225
 MSGCLUB_WINNER_ROUTE_ID=<promotional route id; leave empty to use MSGCLUB_ROUTE_ID>
 # WINNER_SMS_RATE_PER_SEC=5

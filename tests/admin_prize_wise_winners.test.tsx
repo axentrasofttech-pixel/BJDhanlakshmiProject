@@ -79,8 +79,12 @@ function partB() {
   check(winnerSmsConfig().enabled && winnerSmsConfig().template.startsWith('अभिनंदन {#alp#}!') && winnerSmsConfig().template_id === '1177000000000000001', 'both flags OK -> on, DLT template, id from env');
   const keep = process.env.WINNER_SMS_CONTACT_NUMBER;
   process.env.WINNER_SMS_CONTACT_NUMBER = '';
-  check(!winnerSmsConfig().enabled && winnerSmsConfig().reason === 'NOT_CONFIGURED', 'contact number missing -> not configured');
+  check(winnerSmsConfig().enabled, 'fallback contact number is optional');
   process.env.WINNER_SMS_CONTACT_NUMBER = keep;
+  const keepDate = process.env.WINNER_SMS_COLLECTION_DATE;
+  process.env.WINNER_SMS_COLLECTION_DATE = '';
+  check(!winnerSmsConfig().enabled && winnerSmsConfig().reason === 'NOT_CONFIGURED', 'collection date missing -> not configured');
+  process.env.WINNER_SMS_COLLECTION_DATE = keepDate;
   check(winnerSmsConfig().rate_per_sec === 20, 'rate from env');
 }
 
@@ -119,6 +123,10 @@ function partC() {
   check(one.includes(`data-testid="sms-preview">${exact}</div>`) && /data-testid="sms-recipients"[^>]*>1</.test(one), 'single: exact preview + 1 recipient');
   check(new RegExp(`data-parts="${smsPartCount(exact)}"`).test(one) && new RegExp(`${exact.length} characters · ${smsPartCount(exact)} SMS part`).test(one), `preview shows ${exact.length} chars / ${smsPartCount(exact)} parts`);
   const quiet = renderToStaticMarkup(<SmsModal state={{ kind: 'one', winner: ROW }} cfg={{ ...CFG, quiet_now: true }} winners={[ROW]} prizeName="Dinner Set" authFetch={fetch} onClose={() => {}} onSendOne={noop} onSendAll={noop} />);
+  check(/data-testid="sms-contact"[^>]*data-source="fallback"/.test(one) && /data-testid="sms-contact-number"[^>]*>9876543210</.test(one), 'no shop number: preview shows the fallback contact');
+  const shopRow = { ...ROW, shop_contact: '99700 11223' };
+  const withShop = renderToStaticMarkup(<SmsModal state={{ kind: 'one', winner: shopRow }} cfg={CFG} winners={[shopRow]} prizeName="Dinner Set" authFetch={fetch} onClose={() => {}} onSendOne={noop} onSendAll={noop} />);
+  check(/data-source="shop"/.test(withShop) && /data-testid="sms-contact-number"[^>]*>9970011223</.test(withShop) && /Dealer&#x27;s number: BIG BOSS|Dealer's number: BIG BOSS/.test(withShop) && withShop.includes('संपर्क: 9970011223.'), "shop number: preview shows the dealer's number in the text and the contact row");
   check(/data-testid="sms-quiet-note"/.test(quiet) && /Schedule for 9 AM/.test(quiet), 'quiet hours: note + "Schedule for 9 AM" button');
   check(/Scheduled 9 AM/.test(renderToStaticMarkup(<SmsBadge status="SCHEDULED" />)), 'badge: Scheduled 9 AM');
   check(/Send test SMS/.test(one) && /data-testid="sms-test-mobile"/.test(one) && /Cancel/.test(one), 'test SMS option + Cancel / Send');
@@ -248,6 +256,11 @@ async function partE() {
     const [[log]]: any = await pool.query('SELECT * FROM winner_sms_log WHERE id = ?', [r1.log_id]);
     check(r1.outcome === 'SENT' && log?.status === 'SENT' && !!log.sent_at && log.admin_id === 1 && log.template_id === '1177000000000000001' && log.mobile === normalizeIndianMobile(w1.customer_mobile) && log.provider_response === 'REQ1' && (log.provider_message_id === undefined || log.provider_message_id === 'REQ1'), 'single send logs SENT (mobile, template, response, admin, sent_at)');
     check(calls.length === 1 && calls[0].message === renderWinnerSms(w1, SETTINGS) && (calls[0] as any).contentType === 'unicode', 'gateway got the exact preview text');
+    const aw: any = await getAdminWinner(pool, w1.id);
+    const [[rr]]: any = await pool.query('SELECT r.contact_no FROM winners w JOIN retailers r ON r.id = w.retailer_id WHERE w.id = ?', [w1.id]);
+    const wantContact = normalizeIndianMobile(rr?.contact_no) || '9876543210';
+    check('shop_contact' in aw && String(aw.shop_contact) === String(rr?.contact_no ?? '').trim() && calls[0].message.endsWith(`संपर्क: ${wantContact}. - Dhanlakshmi Mahaevents`), `contact = winner's shop contact_no (${normalizeIndianMobile(rr?.contact_no) ? 'shop' : 'fallback'})`);
+    check(d0!.winners.every((w: any) => 'shop_contact' in w), 'prize rows carry the shop contact');
     const r2 = await sendWinnerSms(pool, await getAdminWinner(pool, w1.id), { adminId: 1 });
     check(r2.outcome === 'ALREADY_SENT' && calls.length === 1, 'second send without confirm -> ALREADY_SENT, nothing sent');
     const r3 = await sendWinnerSms(pool, await getAdminWinner(pool, w1.id), { adminId: 1, resend: true });

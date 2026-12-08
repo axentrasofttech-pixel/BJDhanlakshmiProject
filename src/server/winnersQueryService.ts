@@ -220,6 +220,7 @@ export function mapRow(row: any, maskMobiles: boolean) {
     ...row,
     ...hier,
     customer_mobile: maskMobiles ? maskMobile(row.customer_mobile) : String(row.customer_mobile || ''),
+    ...('shop_contact' in row ? { shop_contact: maskMobiles ? maskMobile(String(row.shop_contact ?? '')) : String(row.shop_contact ?? '').trim() } : {}),
     loan_number: String(row.loan_number || ''),
     coupon_code: String(row.coupon_id || ''),
     declared_at: declared ? declared.toISOString() : '',
@@ -308,10 +309,13 @@ export async function listWinnerShops(
 }
 
 /** Filter choices: only values that occur among the caller's declared winners. */
-/** One declared winner (admin), with hierarchy names; null when not found / reverted. */
+/** Admin-only extra column: the dealer's (shop's) contact number, for the winner SMS ("संपर्क"). */
+export const SHOP_CONTACT_COLUMN = `, r.contact_no AS shop_contact`;
+
+/** One declared winner (admin), with hierarchy names + shop contact; null when not found / reverted. */
 export async function getAdminWinner(pool: any, id: number) {
   const { from, params } = buildBase({ kind: 'admin' }, {} as WinnersFilters, { withFilters: false, withHierarchy: true });
-  const [rows]: any = await pool.query(`SELECT ${SELECT_COLUMNS}${HIERARCHY_COLUMNS} ${from} AND w.id = ? LIMIT 1`, [...params, id]);
+  const [rows]: any = await pool.query(`SELECT ${SELECT_COLUMNS}${HIERARCHY_COLUMNS}${SHOP_CONTACT_COLUMN} ${from} AND w.id = ? LIMIT 1`, [...params, id]);
   return rows?.[0] ? mapRow(rows[0], false) : null;
 }
 
