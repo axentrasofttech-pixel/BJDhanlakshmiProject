@@ -120,7 +120,7 @@ export async function loadPrizeWinners(pool: any, prizeId: number, f: PrizeFilte
   const names = await diamondNames(pool, list.map((r: any) => Number(r.diamond_id || 0)));
   const sms = await smsStatusFor(pool, list.map((r: any) => Number(r.id)));
   const diamonds = new Map<number, DiamondCount>();
-  const counts = { sent: 0, failed: 0, not_sent: 0, sending: 0 };
+  const counts = { sent: 0, failed: 0, not_sent: 0, sending: 0, scheduled: 0 };
   const winners = list.map((raw: any) => {
     const did = Number(raw.diamond_id || 0);
     const dn = names.get(did);
@@ -134,6 +134,7 @@ export async function loadPrizeWinners(pool: any, prizeId: number, f: PrizeFilte
     if (state === 'SENT') counts.sent++;
     else if (state === 'FAILED') counts.failed++;
     else if (state === 'SENDING') counts.sending++;
+    else if (state === 'SCHEDULED') counts.scheduled++;
     else counts.not_sent++;
     return {
       ...w,
@@ -141,6 +142,7 @@ export async function loadPrizeWinners(pool: any, prizeId: number, f: PrizeFilte
       sms_status: state,
       sms_sent_at: s?.sent_at || '',
       sms_error: s?.error || '',
+      sms_scheduled_for: s?.scheduled_for || '',
     };
   });
   return {

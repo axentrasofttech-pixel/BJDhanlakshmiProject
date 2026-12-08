@@ -26,13 +26,15 @@ import '../src/i18n';
 // never reach a real gateway from this test, whatever .env says
 process.env.MSGCLUB_AUTH_KEY = '';
 process.env.MSGCLUB_ENDPOINT = 'http://127.0.0.1:9/blocked';
-process.env.WINNER_SMS_TEMPLATE = 'Dear {name}, congratulations! You won {prize} at {location}. Loan {loan_no} - Dhanlakshmi Mahaevents';
-process.env.WINNER_SMS_DLT_TEMPLATE_ID = '1177000000000000001';
+process.env.WINNER_SMS_COLLECTION_DATE = '25/12/2026';
+process.env.WINNER_SMS_CONTACT_NUMBER = '9876543210';
+process.env.MSGCLUB_WINNER_DLT_TEMPLATE_ID = '1177000000000000001';
 process.env.WINNER_SMS_RATE_PER_SEC = '20';
 
-import { normalizeIndianMobile, renderWinnerSms, winnerSmsVars } from '../src/utils/winnerSms';
+import { normalizeIndianMobile, renderWinnerSms, smsPartCount } from '../src/utils/winnerSms';
+const SETTINGS = { collection_date: '25/12/2026', contact_number: '9876543210' };
 import {
-  winnerSmsConfig, setWinnerSmsProvider, sendWinnerSms, startSmsJob, getSmsJob, smsStatusFor, _resetSmsJobsForTests,
+  winnerSmsConfig, setWinnerSmsProvider, setWinnerSmsClock, sendWinnerSms, startSmsJob, getSmsJob, smsStatusFor, _resetSmsJobsForTests,
 } from '../src/server/winnerSmsService';
 import { JobPanel, PrizeTable, PrizeWinnersTable, SmsBadge, SmsModal, smsSentLabel } from '../src/components/winners/PrizeWiseWinners';
 
@@ -58,11 +60,9 @@ setWinnerSmsProvider(async (p) => {
 
 function partA() {
   console.log('A. SMS helpers');
-  const w = { customer_name: '  Ramesh  Patil ', prize_name: 'Dinner Set', location_name: 'Pandharpur 1 (current)', loan_number: 'BR123' };
-  const v = winnerSmsVars(w);
-  check(v.name === 'Ramesh Patil' && v.location === 'Pandharpur 1' && v.loan_no === 'BR123', 'vars cleaned, "(current)" dropped', JSON.stringify(v));
-  check(renderWinnerSms('Hi {name}, {prize} @ {location} ({LOAN_NO}) {other}', v) === 'Hi Ramesh Patil, Dinner Set @ Pandharpur 1 (BR123) {other}', 'all 4 variables filled, unknown kept');
-  check(renderWinnerSms('प्रिय {name}, {prize}', { name: 'रमेश', prize: 'डिनर सेट' }) === 'प्रिय रमेश, डिनर सेट', 'Devanagari template');
+  const w = { customer_name: '  Ramesh  Patil ', coupon_code: 'DMH0FHW9K', prize_name: 'Dinner Set', loan_number: 'BR123', customer_mobile: '9822012345', shop_name: 'BIG BOSS' };
+  const text = renderWinnerSms(w, SETTINGS);
+  check(text.startsWith('अभिनंदन Ramesh Patil! ') && text.includes('कूपन क्रमांक DMH0FHW9K द्वारे Dinner Set हे बक्षीस') && text.includes('कर्ज क्रमांक BR123.') && text.includes('डीलरचे नाव BIG BOSS.'), 'Dhan-BJ-Win template filled', text);
   check(normalizeIndianMobile('+91 98220 12345') === '9822012345' && normalizeIndianMobile('09822012345') === '9822012345', 'mobile normalised');
   check(normalizeIndianMobile('12345') === '' && normalizeIndianMobile('5822012345') === '' && normalizeIndianMobile('98XXXXXX45') === '', 'invalid / masked mobile rejected');
 }
@@ -76,11 +76,11 @@ function partB() {
   flags('', '');
   check(!winnerSmsConfig().enabled, 'flags missing -> off');
   flags('true', 'false');
-  check(winnerSmsConfig().enabled && winnerSmsConfig().template.startsWith('Dear {name}') && winnerSmsConfig().template_id === '1177000000000000001', 'both flags OK -> on, template from env');
-  const keep = process.env.WINNER_SMS_TEMPLATE;
-  process.env.WINNER_SMS_TEMPLATE = '';
-  check(!winnerSmsConfig().enabled && winnerSmsConfig().reason === 'NOT_CONFIGURED', 'template missing -> not configured');
-  process.env.WINNER_SMS_TEMPLATE = keep;
+  check(winnerSmsConfig().enabled && winnerSmsConfig().template.startsWith('अभिनंदन {#alp#}!') && winnerSmsConfig().template_id === '1177000000000000001', 'both flags OK -> on, DLT template, id from env');
+  const keep = process.env.WINNER_SMS_CONTACT_NUMBER;
+  process.env.WINNER_SMS_CONTACT_NUMBER = '';
+  check(!winnerSmsConfig().enabled && winnerSmsConfig().reason === 'NOT_CONFIGURED', 'contact number missing -> not configured');
+  process.env.WINNER_SMS_CONTACT_NUMBER = keep;
   check(winnerSmsConfig().rate_per_sec === 20, 'rate from env');
 }
 
@@ -91,7 +91,7 @@ const ROW: any = {
   sms_status: 'NOT_SENT', sms_sent_at: '', sms_error: '',
 };
 const SENT_ROW: any = { ...ROW, id: 716, customer_name: 'Sunita Pawar', sms_status: 'SENT', sms_sent_at: '2026-12-07T10:12:00.000Z' };
-const CFG: any = { enabled: true, reason: '', template: process.env.WINNER_SMS_TEMPLATE, template_id: '1177000000000000001', rate_per_sec: 5 };
+const CFG: any = { enabled: true, reason: '', template: '', template_name: 'Dhan-BJ-Win', template_id: '1177000000000000001', rate_per_sec: 5, ...SETTINGS, quiet_now: false };
 
 function partC() {
   console.log('C. UI');
@@ -115,7 +115,12 @@ function partC() {
 
   const noop = async () => {};
   const one = renderToStaticMarkup(<SmsModal state={{ kind: 'one', winner: ROW }} cfg={CFG} winners={[ROW, SENT_ROW]} prizeName="Dinner Set" authFetch={fetch} onClose={() => {}} onSendOne={noop} onSendAll={noop} />);
-  check(/Dear Akash Chandanshive, congratulations! You won Dinner Set at Pandharpur 1. Loan BR193056732/.test(one) && /data-testid="sms-recipients"[^>]*>1</.test(one), 'single: exact preview + 1 recipient');
+  const exact = renderWinnerSms(ROW, SETTINGS);
+  check(one.includes(`data-testid="sms-preview">${exact}</div>`) && /data-testid="sms-recipients"[^>]*>1</.test(one), 'single: exact preview + 1 recipient');
+  check(new RegExp(`data-parts="${smsPartCount(exact)}"`).test(one) && new RegExp(`${exact.length} characters · ${smsPartCount(exact)} SMS part`).test(one), `preview shows ${exact.length} chars / ${smsPartCount(exact)} parts`);
+  const quiet = renderToStaticMarkup(<SmsModal state={{ kind: 'one', winner: ROW }} cfg={{ ...CFG, quiet_now: true }} winners={[ROW]} prizeName="Dinner Set" authFetch={fetch} onClose={() => {}} onSendOne={noop} onSendAll={noop} />);
+  check(/data-testid="sms-quiet-note"/.test(quiet) && /Schedule for 9 AM/.test(quiet), 'quiet hours: note + "Schedule for 9 AM" button');
+  check(/Scheduled 9 AM/.test(renderToStaticMarkup(<SmsBadge status="SCHEDULED" />)), 'badge: Scheduled 9 AM');
   check(/Send test SMS/.test(one) && /data-testid="sms-test-mobile"/.test(one) && /Cancel/.test(one), 'test SMS option + Cancel / Send');
   const resend = renderToStaticMarkup(<SmsModal state={{ kind: 'one', winner: SENT_ROW }} cfg={CFG} winners={[ROW, SENT_ROW]} prizeName="Dinner Set" authFetch={fetch} onClose={() => {}} onSendOne={noop} onSendAll={noop} />);
   check(/data-testid="sms-resend-warning"/.test(resend) && /<button[^>]*disabled=""[^>]*data-testid="sms-send"/.test(resend), 'already sent: extra confirm required (Send disabled until ticked)');
@@ -126,6 +131,8 @@ function partC() {
   check(/Sending 23 \/ 45…/.test(running) && !/Retry failed/.test(running), 'progress "Sending 23 / 45…"');
   const done = renderToStaticMarkup(<JobPanel job={{ id: 'j', prize_id: 3, status: 'DONE', stop_reason: '', total: 45, done: 45, sent: 40, failed: 2, skipped: 3, failed_winner_ids: [1, 2] }} canRetry onRetry={() => {}} onDismiss={() => {}} />);
   check(/Finished: 40 sent · 2 failed · 3 skipped/.test(done) && /Retry failed \(2\)/.test(done), 'summary sent / failed / skipped + Retry failed');
+  const sched = renderToStaticMarkup(<JobPanel job={{ id: 'j', prize_id: 3, status: 'SCHEDULED', stop_reason: '', total: 45, done: 0, sent: 0, failed: 0, skipped: 0, failed_winner_ids: [] }} canRetry onRetry={() => {}} onDismiss={() => {}} />);
+  check(/Scheduled for 9 AM · 0 \/ 45/.test(sched), 'job panel: "Scheduled for 9 AM"');
 }
 
 /** Minimal Express-like recorder: run a route's handlers with fake req / res. */
@@ -239,8 +246,8 @@ async function partE() {
     calls.length = 0;
     const r1 = await sendWinnerSms(pool, await getAdminWinner(pool, w1.id), { adminId: 1 });
     const [[log]]: any = await pool.query('SELECT * FROM winner_sms_log WHERE id = ?', [r1.log_id]);
-    check(r1.outcome === 'SENT' && log?.status === 'SENT' && !!log.sent_at && log.admin_id === 1 && log.template_id === '1177000000000000001' && log.mobile === normalizeIndianMobile(w1.customer_mobile) && log.provider_response === 'REQ1', 'single send logs SENT (mobile, template, response, admin, sent_at)');
-    check(calls.length === 1 && calls[0].message === renderWinnerSms(process.env.WINNER_SMS_TEMPLATE!, winnerSmsVars(w1)), 'gateway got the exact preview text');
+    check(r1.outcome === 'SENT' && log?.status === 'SENT' && !!log.sent_at && log.admin_id === 1 && log.template_id === '1177000000000000001' && log.mobile === normalizeIndianMobile(w1.customer_mobile) && log.provider_response === 'REQ1' && (log.provider_message_id === undefined || log.provider_message_id === 'REQ1'), 'single send logs SENT (mobile, template, response, admin, sent_at)');
+    check(calls.length === 1 && calls[0].message === renderWinnerSms(w1, SETTINGS) && (calls[0] as any).contentType === 'unicode', 'gateway got the exact preview text');
     const r2 = await sendWinnerSms(pool, await getAdminWinner(pool, w1.id), { adminId: 1 });
     check(r2.outcome === 'ALREADY_SENT' && calls.length === 1, 'second send without confirm -> ALREADY_SENT, nothing sent');
     const r3 = await sendWinnerSms(pool, await getAdminWinner(pool, w1.id), { adminId: 1, resend: true });
@@ -331,6 +338,7 @@ async function partE() {
 }
 
 (async () => {
+  setWinnerSmsClock(() => Date.UTC(2026, 11, 8, 6, 30)); // 12:00 IST: outside the promotional quiet hours
   partA(); partB(); partC();
   await partD();
   await partE();

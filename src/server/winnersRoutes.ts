@@ -17,6 +17,7 @@
  *   GET  /api/admin/winners/prizes/:prizeId           that prize's winners + SMS status
  *   GET  /api/admin/winners/prizes/:prizeId/export    ?format=pdf|xlsx [&mask_mobiles=1]
  *   GET  /api/admin/winners/sms/config                template + whether sending is allowed here
+ *   GET  /api/admin/winners/:id/sms/preview           exact text + SMS part count for one winner
  *   POST /api/admin/winners/:id/sms                   { resend? }  one winner
  *   POST /api/admin/winners/sms/test                  { winner_id, mobile }  preview to any number
  *   POST /api/admin/winners/prizes/:prizeId/sms-jobs  { include_sent?, winner_ids? }  bulk (background)
@@ -40,7 +41,7 @@ import { diamondDisplayName } from '../utils/diamondName';
 import {
   PrizeFilters, filterDiamondName, listPrizeGroups, loadPrizeWinners, prizeExportFilename, streamPrizePdf, streamPrizeWorkbook,
 } from './winnersPrizeService';
-import { getSmsJob, latestSmsJob, sendTestSms, sendWinnerSms, startSmsJob, winnerSmsConfig } from './winnerSmsService';
+import { getSmsJob, latestSmsJob, sendTestSms, sendWinnerSms, startSmsJob, winnerSmsConfig, winnerSmsMessage } from './winnerSmsService';
 import { exportFilename, loadLocationGroups, locationOverview, streamLocationPdf, streamLocationWorkbook, streamWinnerPdf } from './winnersLocationService';
 
 const HIERARCHY_ROLES = ['ZSM', 'RSM', 'ASM', 'BSM'];
@@ -227,13 +228,14 @@ function smsRefusal(res: any, reason: string) {
   return res.status(403).json({
     success: false,
     code: reason === 'NOT_CONFIGURED' ? 'SMS_NOT_CONFIGURED' : 'SMS_DISABLED',
-    message: reason === 'NOT_CONFIGURED' ? 'The winner SMS template is not configured on this server' : SMS_OFF_MESSAGE,
+    message: reason === 'NOT_CONFIGURED' ? `The winner SMS is not configured on this server (set ${winnerSmsConfig().missing.join(', ') || 'the SMS settings'})` : SMS_OFF_MESSAGE,
   });
 }
 
 function sendResultResponse(res: any, r: any) {
   switch (r.outcome) {
-    case 'SENT': return res.json({ success: true, status: 'SENT', sent_at: r.sent_at, log_id: r.log_id });
+    case 'SENT': return res.json({ success: true, status: 'SENT', sent_at: r.sent_at, log_id: r.log_id, message_id: r.message_id || '', parts: r.parts });
+    case 'SCHEDULED': return res.status(202).json({ success: true, status: 'SCHEDULED', scheduled_for: r.scheduled_for, parts: r.parts, message: 'Promotional SMS is not sent between 9 PM and 9 AM: scheduled for 9 AM' });
     case 'FAILED': return res.status(502).json({ success: false, code: 'SMS_FAILED', status: 'FAILED', message: r.error || 'SMS failed', log_id: r.log_id });
     case 'ALREADY_SENT': return res.status(409).json({ success: false, code: 'ALREADY_SENT', status: 'SENT', sent_at: r.sent_at, message: 'This winner has already been sent the SMS' });
     case 'IN_PROGRESS': return res.status(409).json({ success: false, code: 'IN_PROGRESS', status: 'SENDING', message: 'An SMS to this winner is being sent right now' });
@@ -251,6 +253,18 @@ export function registerPrizeWiseRoutes(app: any, pool: any) {
     } catch (err) { fail(res, err, 'load prizes'); }
   });
 
+  /** The exact text for one winner + its SMS part count (server-side, same function that sends). */
+  app.get('/api/admin/winners/:id/sms/preview', authenticateToken, async (req: any, res: any) => {
+    const id = prizeIdOf(req.params.id);
+    if (!id) return res.status(400).json({ success: false, message: 'Invalid winner id' });
+    try {
+      const w = await getAdminWinner(pool, id);
+      if (!w) return res.status(404).json({ success: false, message: 'Winner not found' });
+      const cfg = winnerSmsConfig();
+      res.json({ success: true, ...winnerSmsMessage(w, cfg), template_id: cfg.template_id, content_type: cfg.content_type, enabled: cfg.enabled, reason: cfg.reason });
+    } catch (err) { fail(res, err, 'preview winner SMS'); }
+  });
+
   app.get('/api/admin/winners/sms/config', authenticateToken, (_req: any, res: any) => {
     const cfg = winnerSmsConfig();
     res.json({ success: true, ...cfg, message: cfg.enabled ? '' : SMS_OFF_MESSAGE });
@@ -263,7 +277,7 @@ export function registerPrizeWiseRoutes(app: any, pool: any) {
       const data = await loadPrizeWinners(pool, prizeId, prizeFilters(req.query));
       if (!data) return res.status(404).json({ success: false, message: 'Prize not found' });
       const cfg = winnerSmsConfig();
-      res.json({ success: true, ...data, sms_config: { enabled: cfg.enabled, reason: cfg.reason, template: cfg.template, template_id: cfg.template_id, rate_per_sec: cfg.rate_per_sec } });
+      res.json({ success: true, ...data, sms_config: cfg });
     } catch (err) { fail(res, err, 'load prize winners'); }
   });
 
@@ -300,7 +314,7 @@ export function registerPrizeWiseRoutes(app: any, pool: any) {
       const w = await getAdminWinner(pool, winnerId);
       if (!w) return res.status(404).json({ success: false, message: 'Winner not found' });
       const r = await sendTestSms(pool, w, req.body?.mobile, req.user?.id ?? null);
-      if (r.outcome === 'SENT') return res.json({ success: true, status: 'SENT', log_id: r.log_id });
+      if (r.outcome === 'SENT') return res.json({ success: true, status: 'SENT', log_id: r.log_id, message_id: r.message_id || '', parts: r.parts });
       if (r.outcome === 'FAILED' && r.error === 'Invalid mobile number') return res.status(400).json({ success: false, code: 'INVALID_MOBILE', message: 'Enter a valid 10-digit mobile number' });
       return sendResultResponse(res, r);
     } catch (err) { fail(res, err, 'send test SMS'); }

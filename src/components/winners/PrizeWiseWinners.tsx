@@ -12,11 +12,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Download, FileText, Gift, MessageSquare, RefreshCw, Search, Send,
+  AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock, Download, FileText, Gift, MessageSquare, RefreshCw, Search, Send,
   Smartphone, Trophy, Users, X, XCircle,
 } from 'lucide-react';
 import { levelLabel } from '../../utils/levelLabels';
-import { normalizeIndianMobile, renderWinnerSms, winnerSmsVars } from '../../utils/winnerSms';
+import { normalizeIndianMobile, renderWinnerSms, smsPartCount } from '../../utils/winnerSms';
 import {
   AdminWinnerRow, Avatar, LevelPill, PrizeIcon, WinnerDrawer, WinnersPager, hierarchyLine, hierarchyTitle, splitDateTime,
 } from './AdminWinnersTable';
@@ -33,20 +33,23 @@ export interface PrizeGroup {
   sms_sent: number;
   diamonds: DiamondCount[];
 }
-type SmsState = 'NOT_SENT' | 'SENDING' | 'SENT' | 'FAILED';
-export type PrizeWinnerRow = AdminWinnerRow & { diamond_short?: string; sms_status: SmsState; sms_sent_at: string; sms_error: string };
-export interface SmsConfig { enabled: boolean; reason: '' | 'SWITCHED_OFF' | 'NOT_CONFIGURED'; template: string; template_id: string; rate_per_sec: number }
+type SmsState = 'NOT_SENT' | 'SENDING' | 'SENT' | 'FAILED' | 'SCHEDULED';
+export type PrizeWinnerRow = AdminWinnerRow & { diamond_short?: string; sms_status: SmsState; sms_sent_at: string; sms_error: string; sms_scheduled_for?: string };
+export interface SmsConfig {
+  enabled: boolean; reason: '' | 'SWITCHED_OFF' | 'NOT_CONFIGURED'; missing?: string[]; template: string; template_name?: string; template_id: string;
+  content_type?: string; collection_date: string; contact_number: string; rate_per_sec: number; quiet_now?: boolean; resumes_at?: string;
+}
 interface PrizeDetail {
   prize: { prize_id: number; prize_name: string };
   total: number;
   levels: string[];
   diamonds: DiamondCount[];
-  sms: { sent: number; failed: number; not_sent: number; sending: number };
+  sms: { sent: number; failed: number; not_sent: number; sending: number; scheduled?: number };
   winners: PrizeWinnerRow[];
   sms_config: SmsConfig;
 }
 export interface SmsJob {
-  id: string; prize_id: number; status: 'RUNNING' | 'DONE' | 'STOPPED'; stop_reason: string;
+  id: string; prize_id: number; status: 'RUNNING' | 'SCHEDULED' | 'DONE' | 'STOPPED'; stop_reason: string; scheduled_for?: string;
   total: number; done: number; sent: number; failed: number; skipped: number; failed_winner_ids: number[];
 }
 interface Filters { zsmId: string; drawLevel: string }
@@ -126,14 +129,16 @@ export function SmsBadge(props: { status: SmsState; sentAt?: string; error?: str
     s === 'SENT' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
       : s === 'FAILED' ? 'bg-red-50 text-red-700 border-red-200'
         : s === 'SENDING' ? 'bg-blue-50 text-blue-700 border-blue-200'
-          : 'bg-slate-50 text-slate-600 border-slate-200';
+          : s === 'SCHEDULED' ? 'bg-amber-50 text-amber-800 border-amber-200'
+            : 'bg-slate-50 text-slate-600 border-slate-200';
   const when = s === 'SENT' ? smsSentLabel(props.sentAt || '') : '';
   const label =
     s === 'SENT' ? `${t('prizeWise.statusSent')} ${props.stacked ? '' : when}`.trim()
       : s === 'FAILED' ? t('prizeWise.statusFailed')
         : s === 'SENDING' ? t('prizeWise.statusSending')
-          : t('prizeWise.statusNotSent');
-  const Icon = s === 'SENT' ? CheckCircle2 : s === 'FAILED' ? XCircle : s === 'SENDING' ? RefreshCw : MessageSquare;
+          : s === 'SCHEDULED' ? t('prizeWise.statusScheduled')
+            : t('prizeWise.statusNotSent');
+  const Icon = s === 'SENT' ? CheckCircle2 : s === 'FAILED' ? XCircle : s === 'SENDING' ? RefreshCw : s === 'SCHEDULED' ? Clock : MessageSquare;
   const badge = (
     <span
       className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded-full border text-[11px] font-semibold leading-4 whitespace-nowrap ${cls}`}
@@ -377,28 +382,28 @@ function PrizeDetailView(props: { prizeId: number; filters: Filters; getToken: (
   // re-attach to a running bulk job (the page may have been closed while it ran)
   useEffect(() => {
     authFetch(`${API}/sms/jobs/latest?prize_id=${props.prizeId}`).then((r) => r.json()).then((d) => {
-      if (d?.job && d.job.status === 'RUNNING' && d.job.prize_id === props.prizeId) setJob(d.job);
+      if (d?.job && (d.job.status === 'RUNNING' || d.job.status === 'SCHEDULED') && d.job.prize_id === props.prizeId) setJob(d.job);
     }).catch(() => {});
   }, [authFetch, props.prizeId]);
 
   // follow the job until it ends, then refresh the badges
   useEffect(() => {
-    if (!job || job.status !== 'RUNNING') return;
+    if (!job || (job.status !== 'RUNNING' && job.status !== 'SCHEDULED')) return;
     const timer = setTimeout(async () => {
       try {
         const d = await (await authFetch(`${API}/sms/jobs/${job.id}`)).json();
         if (d?.job) {
           setJob(d.job);
-          if (d.job.status !== 'RUNNING') load();
+          if (d.job.status !== 'RUNNING' && d.job.status !== 'SCHEDULED') load();
         }
       } catch { /* keep polling */ setJob((j) => (j ? { ...j } : j)); }
-    }, 1000);
+    }, job.status === 'SCHEDULED' ? 15000 : 1000);
     return () => clearTimeout(timer);
   }, [job, authFetch, load]);
 
   const cfg = data?.sms_config;
-  const smsOffText = cfg && !cfg.enabled ? (cfg.reason === 'NOT_CONFIGURED' ? t('prizeWise.smsNotConfigured') : t('prizeWise.smsOff')) : '';
-  const jobRunning = job?.status === 'RUNNING';
+  const smsOffText = cfg && !cfg.enabled ? (cfg.reason === 'NOT_CONFIGURED' ? t('prizeWise.smsNotConfigured', { keys: (cfg.missing || []).join(', ') }) : t('prizeWise.smsOff')) : '';
+  const jobRunning = job?.status === 'RUNNING' || job?.status === 'SCHEDULED';
   const winners = data?.winners || [];
   const totalPages = Math.max(1, Math.ceil(winners.length / pageSize));
   const pageRows = winners.slice((page - 1) * pageSize, page * pageSize);
@@ -432,12 +437,12 @@ function PrizeDetailView(props: { prizeId: number; filters: Filters; getToken: (
     setData((cur) => cur && {
       ...cur,
       winners: cur.winners.map((x) => x.id === w.id
-        ? { ...x, sms_status: d?.status === 'SENT' ? 'SENT' : d?.status === 'FAILED' ? (x.sms_status === 'SENT' ? 'SENT' : 'FAILED') : x.sms_status, sms_sent_at: d?.sent_at || x.sms_sent_at, sms_error: d?.status === 'FAILED' ? d?.message || '' : x.sms_error }
+        ? { ...x, sms_status: d?.status === 'SENT' ? 'SENT' : d?.status === 'SCHEDULED' ? (x.sms_status === 'SENT' ? 'SENT' : 'SCHEDULED') : d?.status === 'FAILED' ? (x.sms_status === 'SENT' ? 'SENT' : 'FAILED') : x.sms_status, sms_sent_at: d?.sent_at || x.sms_sent_at, sms_error: d?.status === 'FAILED' ? d?.message || '' : x.sms_error, sms_scheduled_for: d?.scheduled_for || x.sms_scheduled_for }
         : x),
     });
     load();
     if (!res.ok || !d?.success) throw new Error(d?.message || `HTTP ${res.status}`);
-    setNotice({ ok: true, text: t('prizeWise.sentOk', { name: w.customer_name }) });
+    setNotice({ ok: true, text: d?.status === 'SCHEDULED' ? t('prizeWise.scheduledOk', { name: w.customer_name }) : t('prizeWise.sentOk', { name: w.customer_name }) });
   };
 
   if (error && !data) {
@@ -478,6 +483,7 @@ function PrizeDetailView(props: { prizeId: number; filters: Filters; getToken: (
                 <span className="text-emerald-700 tabular-nums">● {data.sms.sent} {t('prizeWise.smsSent')}</span>
                 <span className="text-red-600 tabular-nums">● {data.sms.failed} {t('prizeWise.smsFailed')}</span>
                 <span className="text-slate-500 tabular-nums">● {data.sms.not_sent + data.sms.sending} {t('prizeWise.smsNotSent')}</span>
+                {!!data.sms.scheduled && <span className="text-amber-700 tabular-nums" data-testid="prize-detail-scheduled">● {data.sms.scheduled} {t('prizeWise.statusScheduled')}</span>}
               </div>
             </div>
           </div>
@@ -548,12 +554,13 @@ export function JobPanel(props: { job: SmsJob; canRetry: boolean; onRetry: () =>
   const { t } = useTranslation();
   const j = props.job;
   const pct = j.total ? Math.round((j.done / j.total) * 100) : 100;
-  const running = j.status === 'RUNNING';
+  const running = j.status === 'RUNNING' || j.status === 'SCHEDULED';
   return (
     <div className={`${card} p-4`} data-testid="sms-job" data-status={j.status} role="status" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-semibold text-slate-900 tabular-nums" data-testid="sms-job-text">
-          {running ? t('prizeWise.sending', { done: j.done, total: j.total })
+          {j.status === 'SCHEDULED' ? t('prizeWise.jobScheduled', { done: j.done, total: j.total })
+            : running ? t('prizeWise.sending', { done: j.done, total: j.total })
             : j.status === 'STOPPED' ? t('prizeWise.jobStopped')
               : t('prizeWise.jobDone', { sent: j.sent, failed: j.failed, skipped: j.skipped })}
         </span>
@@ -566,7 +573,7 @@ export function JobPanel(props: { job: SmsJob; canRetry: boolean; onRetry: () =>
           {!running && <button type="button" onClick={props.onDismiss} aria-label={t('prizeWise.dismiss')} className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>}
         </div>
       </div>
-      <div className="mt-2 h-2 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full rounded-full transition-all ${running ? 'bg-[#1557B0]' : j.failed ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} /></div>
+      <div className="mt-2 h-2 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full rounded-full transition-all ${j.status === 'SCHEDULED' ? 'bg-amber-500' : running ? 'bg-[#1557B0]' : j.failed ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} /></div>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 tabular-nums">
         <span className="text-emerald-700">✓ {j.sent} {t('prizeWise.smsSent')}</span>
         <span className="text-red-600">✕ {j.failed} {t('prizeWise.smsFailed')}</span>
@@ -723,7 +730,8 @@ export function SmsModal(props: {
   const alreadySent = props.winners.filter((w) => w.sms_status === 'SENT');
   const targets = one ? [one] : includeSent ? props.winners : props.winners.filter((w) => w.sms_status !== 'SENT');
   const first = targets[0] || one || props.winners[0];
-  const message = first ? renderWinnerSms(props.cfg.template, winnerSmsVars(first)) : '';
+  const message = first ? renderWinnerSms(first, { collection_date: props.cfg.collection_date, contact_number: props.cfg.contact_number }) : '';
+  const parts = smsPartCount(message);
   const needsResendConfirm = !!one && one.sms_status === 'SENT';
   const canSend = targets.length > 0 && (!needsResendConfirm || confirmResend) && !busy;
 
@@ -757,7 +765,7 @@ export function SmsModal(props: {
       const res = await props.authFetch(`${API}/sms/test`, { method: 'POST', body: JSON.stringify({ winner_id: first.id, mobile: m }) });
       const d = await res.json().catch(() => null);
       if (!res.ok || !d?.success) throw new Error(d?.message || `HTTP ${res.status}`);
-      setTestMsg({ ok: true, text: t('prizeWise.testSent', { mobile: m }) });
+      setTestMsg({ ok: true, text: d?.status === 'SCHEDULED' ? t('prizeWise.testScheduled', { mobile: m }) : t('prizeWise.testSent', { mobile: m }) });
     } catch (e: any) {
       setTestMsg({ ok: false, text: t('prizeWise.sendFailed', { error: e?.message || '' }) });
     } finally {
@@ -774,7 +782,7 @@ export function SmsModal(props: {
             <h3 id="sms-modal-title" className="text-lg font-bold text-slate-900 break-words">
               {one ? t('prizeWise.modalTitleOne', { name: one.customer_name }) : t('prizeWise.modalTitleAll', { prize: props.prizeName })}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">{t('prizeWise.template', { id: props.cfg.template_id })}</p>
+            <p className="text-xs text-slate-500 mt-0.5">{t('prizeWise.template', { id: props.cfg.template_id })}{props.cfg.template_name ? ` · ${props.cfg.template_name}` : ''}</p>
           </div>
           <button type="button" onClick={props.onClose} disabled={busy} aria-label={t('prizeWise.cancel')} className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
@@ -786,8 +794,16 @@ export function SmsModal(props: {
               {first && <span className="text-[11px] text-slate-400 truncate">{t('prizeWise.previewFor', { name: first.customer_name })}</span>}
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-sm text-slate-800 whitespace-pre-wrap break-words" data-testid="sms-preview">{message}</div>
-            <div className="mt-1 text-[11px] text-slate-400 text-right tabular-nums">{message.length} chars</div>
+            <div className="mt-1 text-[11px] text-slate-400 text-right tabular-nums" data-testid="sms-parts" data-parts={parts}>
+              {t('prizeWise.smsParts', { chars: message.length, count: parts })}
+            </div>
           </div>
+
+          {props.cfg.quiet_now && (
+            <p className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-start gap-2" data-testid="sms-quiet-note">
+              <Clock className="w-4 h-4 shrink-0" /> {t('prizeWise.quietHours')}
+            </p>
+          )}
 
           <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2.5">
             <span className="text-sm text-slate-600 inline-flex items-center gap-2"><Users className="w-4 h-4 text-slate-400" /> {t('prizeWise.recipients')}</span>
@@ -832,7 +848,7 @@ export function SmsModal(props: {
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-slate-100 bg-slate-50/60 sticky bottom-0">
           <button type="button" className={btnGhost} onClick={props.onClose} disabled={busy} data-testid="sms-cancel">{t('prizeWise.cancel')}</button>
           <button type="button" className={btnPrimary} onClick={send} disabled={!canSend} data-testid="sms-send">
-            {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {t('prizeWise.send')}
+            {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : props.cfg.quiet_now ? <Clock className="w-4 h-4" /> : <Send className="w-4 h-4" />} {props.cfg.quiet_now ? t('prizeWise.schedule') : t('prizeWise.send')}
           </button>
         </div>
       </div>

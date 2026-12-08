@@ -44,6 +44,7 @@ Migrations must be executed in the following sequential order due to foreign key
 | **34** | `20261203_003_winners_hierarchy_snapshot.up.sql` | `winners` & `winners_reverted` (`location_id`, `bsm_id`, `asm_id`, `rsm_id`, `zsm_id`, `reference_coupon_ids`) | `winners`, `winners_reverted` | Freezes hierarchy mapping & all reference coupon IDs at draw time; backfills existing rows |
 | **35** | `20261204_001_zsm_separate_sub_draw.up.sql` | `draw_batches.sub_draw` (+ `idx_draw_batches_sub_draw`), `zsm_draw_rules.gift_breakdown` (`separate_draw: "THAR"` on the Thar) | `draw_batches`, `zsm_draw_rules`, `prizes` | Diamond two draws per Diamond: 116 prizes (MAIN) then the Thar alone (THAR, unlocked after MAIN). Existing batches become MAIN |
 | **36** | `20261207_001_winner_sms_log.up.sql` | `winner_sms_log` | None | Winner SMS log (Admin Winners > Prize-wise): every attempt, provider response, admin; UNIQUE generated `sending_winner_id` = per-winner send lock |
+| **37** | `20261208_001_winner_sms_provider_fields.up.sql` | `winner_sms_log.provider_message_id`, `winner_sms_log.provider_raw` (+ `idx_wsl_provider_msg`) | `winner_sms_log` | MsgClub message id + raw gateway response of every winner SMS (delivery check in MsgClub) |
 
 ## MariaDB 11.8.9 Compatibility Notes
 1. **Collation Compatibility**: All migrations use standard `utf8mb4` with `utf8mb4_unicode_ci` collation. The MySQL 8 specific `utf8mb4_0900_ai_ci` collation has been eliminated to ensure native execution on MariaDB 11.8.x without Error 1273.

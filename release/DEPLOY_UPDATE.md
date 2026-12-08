@@ -25,13 +25,19 @@ It drops, truncates and deletes no data; stock values are only raised.
 DRAW_ENFORCE_LEVEL_ORDER=false
 DRAW_BULK_RESET_ENABLED=false
 
-# Winner SMS (Admin > Winners > Prize-wise). Sending stays OFF until both are set:
-# WINNER_NOTIFICATIONS_ENABLED=true and NOTIFICATIONS_DISABLED not true.
-WINNER_SMS_TEMPLATE="<the DLT-approved text, with {name} {prize} {location} {loan_no}>"
-WINNER_SMS_DLT_TEMPLATE_ID=<its DLT template id>
+# Winner SMS (Admin > Winners > Prize-wise), MsgClub template "Dhan-BJ-Win" (Marathi, Unicode).
+# Sending stays OFF until WINNER_NOTIFICATIONS_ENABLED=true, NOTIFICATIONS_DISABLED is not true
+# and both required values are set.
+WINNER_SMS_COLLECTION_DATE=25/12/2026
+WINNER_SMS_CONTACT_NUMBER=<10-digit contact number>
+MSGCLUB_WINNER_DLT_TEMPLATE_ID=1177179663944744225
+MSGCLUB_WINNER_ROUTE_ID=<promotional route id; leave empty to use MSGCLUB_ROUTE_ID>
 # WINNER_SMS_RATE_PER_SEC=5
 ```
-The SMS uses the existing MSGCLUB_AUTH_KEY / MSGCLUB_SENDER_ID / MSGCLUB_ENTITY_ID.
+WINNER_SMS_TEMPLATE is no longer used (the approved text is built in); WINNER_SMS_DLT_TEMPLATE_ID
+still works but MSGCLUB_WINNER_DLT_TEMPLATE_ID wins. Promotional route: nothing is sent 9 PM - 9 AM
+IST; sends asked for then are scheduled for 9 AM (kept in memory: a restart before 9 AM drops them).
+The SMS uses the existing MSGCLUB_AUTH_KEY / MSGCLUB_SENDER_ID (DLMEVB) / MSGCLUB_ENTITY_ID.
 
 ## 5. Start and check
 1. `pm2 start ecosystem.config.cjs` (or `npm start`).

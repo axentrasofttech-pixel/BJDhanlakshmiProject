@@ -17,6 +17,8 @@ export interface SmsSendResult {
   requestId?: string;
   responseCode?: string;
   error?: string;
+  /** The gateway's raw response body (JSON text), for checking delivery in MsgClub. */
+  raw?: string;
 }
 
 /**
@@ -247,14 +249,21 @@ export interface SendTemplateSmsParams {
   mobile: string;
   /** The final message text (a DLT-approved template, already filled). */
   message: string;
-  /** DLT template id (MsgClub `tmid`). */
+  /** DLT template id (MsgClub `tmid`), sent as text (19 digits do not fit a JS number). */
   templateId: string;
+  /** MsgClub routeId; default MSGCLUB_ROUTE_ID (the coupon route). */
+  routeId?: string;
+  /** MsgClub senderId; default MSGCLUB_SENDER_ID / DLMEVB. */
+  senderId?: string;
+  /** MsgClub smsContentType ('unicode' | 'english'); default: unicode when the text is not plain ASCII. */
+  contentType?: 'unicode' | 'english';
 }
 
 /**
- * One SMS with an explicit message and DLT template id (MsgClub, same gateway and account as the
- * coupon SMS). Used for the winner SMS of the admin Winners page. Unicode is used when the text is
- * not plain ASCII (Marathi / Hindi). Never logs the auth key or the full mobile number.
+ * One SMS with an explicit message and DLT template id (MsgClub, same gateway, account and request
+ * shape as the coupon SMS: GET sendGroupSms with AUTH_KEY, message, senderId, routeId, mobileNos,
+ * smsContentType, tmid, entityid). Used for the winner SMS of the admin Winners page. Never logs the
+ * auth key or the full mobile number. The coupon SMS (sendMsgClubSms above) does not use this.
  */
 export async function sendTemplateSms(params: SendTemplateSmsParams): Promise<SmsSendResult> {
   if (isNotificationsDisabled()) return { success: false, error: "NOTIFICATIONS_DISABLED" };
@@ -269,10 +278,10 @@ export async function sendTemplateSms(params: SendTemplateSmsParams): Promise<Sm
   const queryParams: Record<string, string> = {
     AUTH_KEY: authKey,
     message,
-    senderId: process.env.MSGCLUB_SENDER_ID || "DLMEVB",
-    routeId: process.env.MSGCLUB_ROUTE_ID || "1",
+    senderId: String(params.senderId || process.env.MSGCLUB_SENDER_ID || "DLMEVB"),
+    routeId: String(params.routeId || process.env.MSGCLUB_ROUTE_ID || "1"),
     mobileNos: mobile,
-    smsContentType: /^[\x00-\x7F]*$/.test(message) ? "english" : "unicode",
+    smsContentType: params.contentType || (/^[\x00-\x7F]*$/.test(message) ? "english" : "unicode"),
     tmid: templateId,
   };
   if (process.env.MSGCLUB_ENTITY_ID) queryParams.entityid = process.env.MSGCLUB_ENTITY_ID;
@@ -285,11 +294,13 @@ export async function sendTemplateSms(params: SendTemplateSmsParams): Promise<Sm
     const data = response.data;
     const responseCode = data?.responseCode ? String(data.responseCode) : "";
     const responseText = data?.response ? String(data.response) : "";
+    let raw = "";
+    try { raw = typeof data === "string" ? data : JSON.stringify(data); } catch { raw = String(data); }
     const ok = response.status === 200 && responseCode === "3001";
-    console.log(`[SMS][MSGCLUB][winner] ******${mobile.slice(-4)} tmid=${templateId} http=${response.status} code=${responseCode} ${ok ? "SENT" : "FAILED"}`);
+    console.log(`[SMS][MSGCLUB][winner] ******${mobile.slice(-4)} tmid=${templateId} route=${queryParams.routeId} type=${queryParams.smsContentType} http=${response.status} code=${responseCode} ${ok ? "SENT" : "FAILED"}`);
     return ok
-      ? { success: true, requestId: responseText, responseCode }
-      : { success: false, responseCode, error: responseText || `HTTP Status ${response.status}` };
+      ? { success: true, requestId: responseText, responseCode, raw }
+      : { success: false, responseCode, error: responseText || `HTTP Status ${response.status}`, raw };
   } catch (error: any) {
     console.error("[SMS][MSGCLUB][winner] request failed:", error?.message);
     return { success: false, error: String(error?.message || "Request failed") };
