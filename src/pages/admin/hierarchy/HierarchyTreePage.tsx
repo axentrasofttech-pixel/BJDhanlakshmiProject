@@ -18,6 +18,7 @@ import {
   ReportOverviewData,
 } from '../../../services/hierarchyService';
 import { formatISTDate } from '../../../utils/timezone';
+import { hierarchyMemberName } from '../../../utils/diamondName';
 import {
   getHierarchyRoleLabel,
   getHierarchyShortLabel,
@@ -66,6 +67,12 @@ interface SubtreeStats {
   customers: number;
   coupons: number;
 }
+
+/** "Diamond — Sandip Karale", "Platinum — Ashwath Deshmukh": level + the person's name. */
+const memberName = (n: Pick<HierarchyTreeNode, 'role' | 'name' | 'full_name'>) =>
+  hierarchyMemberName(n.role, n.name, n.full_name);
+
+const LIST_PAGE_SIZE = 50;
 
 export const HierarchyTreePage: React.FC = () => {
   const location = useLocation();
@@ -162,6 +169,12 @@ export const HierarchyTreePage: React.FC = () => {
 
   const [customersList, setCustomersList] = useState<ReportCustomerItem[]>([]);
   const [loadingCustomers, setLoadingCustomers] = useState(false);
+
+  // Server-side pagination of the scoped Shops / Customers tabs
+  const [shopsPage, setShopsPage] = useState(1);
+  const [shopsTotal, setShopsTotal] = useState(0);
+  const [customersPage, setCustomersPage] = useState(1);
+  const [customersTotal, setCustomersTotal] = useState(0);
 
   // Selected Shop Details Cache
   const [shopDetail, setShopDetail] = useState<any | null>(null);
@@ -457,6 +470,10 @@ export const HierarchyTreePage: React.FC = () => {
       return;
     }
     let cancelled = false;
+    // Never keep the previous member's numbers while (or if failing) loading this one
+    setManagerOverview(null);
+    setShopsPage(1);
+    setCustomersPage(1);
     const fetchOverview = async () => {
       setLoadingOverview(true);
       try {
@@ -483,20 +500,22 @@ export const HierarchyTreePage: React.FC = () => {
       try {
         const res = await hierarchyService.getShopsReport({
           user_id: activeManagerNode.id,
-          limit: 100,
+          page: shopsPage,
+          limit: LIST_PAGE_SIZE,
         });
         if (!cancelled && res.success && res.data) {
           setShopsList(res.data.data || []);
+          setShopsTotal(Number((res.data as any).pagination?.total ?? (res.data.data || []).length));
         }
       } catch {
-        if (!cancelled) setShopsList([]);
+        if (!cancelled) { setShopsList([]); setShopsTotal(0); }
       } finally {
         if (!cancelled) setLoadingShops(false);
       }
     };
     fetchShops();
     return () => { cancelled = true; };
-  }, [activeManagerNode, activeTab]);
+  }, [activeManagerNode, activeTab, shopsPage]);
 
   // Fetch customers whenever activeManagerNode changes and activeTab is 'customers' (only at manager levels, not shop level)
   useEffect(() => {
@@ -507,20 +526,22 @@ export const HierarchyTreePage: React.FC = () => {
       try {
         const res = await hierarchyService.getCustomersReport({
           user_id: activeManagerNode.id,
-          limit: 100,
+          page: customersPage,
+          limit: LIST_PAGE_SIZE,
         });
         if (!cancelled && res.success && res.data) {
           setCustomersList(res.data.data || []);
+          setCustomersTotal(Number((res.data as any).pagination?.total ?? (res.data.data || []).length));
         }
       } catch {
-        if (!cancelled) setCustomersList([]);
+        if (!cancelled) { setCustomersList([]); setCustomersTotal(0); }
       } finally {
         if (!cancelled) setLoadingCustomers(false);
       }
     };
     fetchCusts();
     return () => { cancelled = true; };
-  }, [activeManagerNode, selectedShopId, activeTab]);
+  }, [activeManagerNode, selectedShopId, activeTab, customersPage]);
 
   // Fetch Shop Detail whenever selectedShopId changes
   useEffect(() => {
@@ -815,7 +836,7 @@ export const HierarchyTreePage: React.FC = () => {
 
     if (selectedZsm) {
       items.push({
-        label: `Diamond: ${selectedZsm.name}`,
+        label: memberName(selectedZsm),
         role: 'ZSM',
         onClick: () => {
           setSelectedRsm(null);
@@ -837,7 +858,7 @@ export const HierarchyTreePage: React.FC = () => {
 
     if (selectedRsm) {
       items.push({
-        label: `Platinum: ${selectedRsm.name}`,
+        label: memberName(selectedRsm),
         role: 'RSM',
         onClick: () => {
           setSelectedAsm(null);
@@ -857,7 +878,7 @@ export const HierarchyTreePage: React.FC = () => {
 
     if (selectedAsm) {
       items.push({
-        label: `Gold: ${selectedAsm.name}`,
+        label: memberName(selectedAsm),
         role: 'ASM',
         onClick: () => {
           setSelectedBsm(null);
@@ -875,7 +896,7 @@ export const HierarchyTreePage: React.FC = () => {
 
     if (selectedBsm) {
       items.push({
-        label: `Silver: ${selectedBsm.name}`,
+        label: memberName(selectedBsm),
         role: 'BSM',
         onClick: () => {
           setSelectedShopId(null);
@@ -1190,8 +1211,8 @@ export const HierarchyTreePage: React.FC = () => {
                   </div>
                   <div>
                     <div className="flex items-center gap-2.5">
-                      <h2 className="text-xl font-extrabold text-[#0B1F3A]">
-                        {activeManagerNode.name}
+                      <h2 className="text-xl font-extrabold text-[#0B1F3A]" data-testid="member-title">
+                        {memberName(activeManagerNode)}
                       </h2>
                       <Badge variant="primary" size="sm" className="font-bold">
                         {getHierarchyShortLabel(activeManagerNode.role)}
@@ -1223,10 +1244,10 @@ export const HierarchyTreePage: React.FC = () => {
                 <div className="text-right text-xs bg-[#F7F8FA] p-2.5 rounded-lg border border-[#DDE2E8]">
                   <span className="text-[#5F6878] block text-[11px] uppercase font-semibold">Hierarchy Scope</span>
                   <span className="font-bold text-[#0B1F3A]">
-                    {selectedZsm && `Diamond: ${selectedZsm.name}`}
-                    {selectedRsm && ` → Platinum: ${selectedRsm.name}`}
-                    {selectedAsm && ` → Gold: ${selectedAsm.name}`}
-                    {selectedBsm && ` → Silver: ${selectedBsm.name}`}
+                    {[selectedZsm, selectedRsm, selectedAsm, selectedBsm]
+                      .filter((n): n is HierarchyTreeNode => !!n)
+                      .map(memberName)
+                      .join(' → ')}
                   </span>
                 </div>
               </div>
@@ -1492,11 +1513,16 @@ export const HierarchyTreePage: React.FC = () => {
               <Card className="overflow-hidden border-[#DDE2E8] shadow-xs">
                 <div className="p-4 border-b border-[#EEF1F4] bg-[#F7F8FA] flex items-center justify-between">
                   <span className="font-bold text-sm text-[#0B1F3A]">
-                    Retail Shops in {activeManagerNode.name}'s Hierarchy
+                    Retail Shops in {memberName(activeManagerNode)}'s Hierarchy
                   </span>
-                  <span className="text-xs text-[#5F6878]">
-                    {shopsList.length} Shops Loaded
-                  </span>
+                  <ListPager
+                    testId="shops-pager"
+                    unit="Shops"
+                    page={shopsPage}
+                    shown={shopsList.length}
+                    total={shopsTotal}
+                    onPage={setShopsPage}
+                  />
                 </div>
 
                 {loadingShops ? (
@@ -1583,11 +1609,16 @@ export const HierarchyTreePage: React.FC = () => {
               <Card className="overflow-hidden border-[#DDE2E8] shadow-xs">
                 <div className="p-4 border-b border-[#EEF1F4] bg-[#F7F8FA] flex items-center justify-between">
                   <span className="font-bold text-sm text-[#0B1F3A]">
-                    Registered Consumers in {activeManagerNode.name}'s Territory
+                    Registered Consumers in {memberName(activeManagerNode)}'s Territory
                   </span>
-                  <span className="text-xs text-[#5F6878]">
-                    {customersList.length} Customers Loaded
-                  </span>
+                  <ListPager
+                    testId="customers-pager"
+                    unit="Customers"
+                    page={customersPage}
+                    shown={customersList.length}
+                    total={customersTotal}
+                    onPage={setCustomersPage}
+                  />
                 </div>
 
                 {loadingCustomers ? (
@@ -2096,6 +2127,29 @@ export const HierarchyTreePage: React.FC = () => {
         />
       )}
     </div>
+  );
+};
+
+/** "1–50 of 312 Shops" with Prev / Next (server-side pages). */
+const ListPager: React.FC<{
+  testId: string;
+  unit: string;
+  page: number;
+  shown: number;
+  total: number;
+  onPage: (p: number) => void;
+}> = ({ testId, unit, page, shown, total, onPage }) => {
+  const from = total === 0 ? 0 : (page - 1) * LIST_PAGE_SIZE + 1;
+  const to = (page - 1) * LIST_PAGE_SIZE + shown;
+  const pages = Math.max(1, Math.ceil(total / LIST_PAGE_SIZE));
+  return (
+    <span className="flex items-center gap-2 text-xs text-[#5F6878]" data-testid={testId} data-total={total}>
+      <span>{from}–{to} of {total.toLocaleString('en-IN')} {unit}</span>
+      <button type="button" className="px-2 py-0.5 rounded border border-[#DDE2E8] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+        disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page">‹</button>
+      <button type="button" className="px-2 py-0.5 rounded border border-[#DDE2E8] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+        disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="Next page">›</button>
+    </span>
   );
 };
 

@@ -5505,7 +5505,8 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
     try {
       const headerScope = req.headers['x-diamond-scope'];
       const queryToPass = { ...req.query };
-      if (headerScope && !queryToPass.zsm_id) {
+      // The Diamond selector header never overrides an explicit member (user_id) or Diamond (zsm_id).
+      if (headerScope && !queryToPass.zsm_id && !queryToPass.user_id) {
         queryToPass.zsm_id = String(headerScope);
       }
       const result = await getHierarchyOverviewReport(pool, req.hierarchyUser!, queryToPass);

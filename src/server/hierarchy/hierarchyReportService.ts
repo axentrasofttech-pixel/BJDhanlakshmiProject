@@ -87,6 +87,66 @@ export function invalidateReportCache(prefix?: string): void {
   }
 }
 
+/** Declared winners only: announced, not reverted (the batch join adds status = COMPLETED). */
+export const DECLARED_WINNER_SQL = `w.announced = 1
+       AND NOT EXISTS (SELECT 1 FROM winners_reverted wr WHERE wr.id = w.id)
+       AND NOT EXISTS (SELECT 1 FROM winners_reverted wr2 WHERE wr2.coupon_id = w.coupon_id AND wr2.batch_id = w.batch_id)`;
+
+const WINNER_SNAPSHOT_COLUMN: Record<string, string> = {
+  ZSM: 'w.zsm_id',
+  RSM: 'w.rsm_id',
+  ASM: 'w.asm_id',
+  BSM: 'w.bsm_id',
+};
+
+/** Winners of a member's subtree: the winner's snapshot at that member's level is the member. */
+export function buildDeclaredWinnersScope(member: { id: number; role: string }): { sql: string; params: any[] } {
+  const col = WINNER_SNAPSHOT_COLUMN[member.role];
+  if (!col) return { sql: '', params: [] };
+  return { sql: `AND ${col} = ?`, params: [member.id] };
+}
+
+/**
+ * Whose subtree a report covers. Admin: `user_id` (any Diamond / Platinum / Gold / Silver member)
+ * wins over `zsm_id` (a Diamond); neither or "ALL" = everything. Hierarchy users: always themselves.
+ */
+export async function resolveReportTarget(
+  pool: any,
+  caller: HierarchyUser,
+  query: any = {}
+): Promise<{ user: HierarchyUser } | { error: string; statusCode: number }> {
+  const pick = (v: any) => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim());
+  const rawUser = pick(query.user_id);
+  const rawZsm = pick(query.zsm_id);
+  const raw = rawUser ?? rawZsm;
+
+  if (caller.role !== 'ADMIN') {
+    if (raw && raw.toUpperCase() !== 'ALL') {
+      const id = parseInt(raw, 10);
+      if (!isNaN(id) && id !== caller.id) {
+        return { error: "Access denied. You cannot view other territories.", statusCode: 403 };
+      }
+    }
+    return { user: caller };
+  }
+  if (!raw || raw.toUpperCase() === 'ALL') return { user: caller };
+
+  const id = parseInt(raw, 10);
+  if (isNaN(id) || id <= 0) {
+    return { error: rawUser ? "Invalid user_id specified" : "Invalid Diamond ID specified", statusCode: 400 };
+  }
+  const [rows]: any = await pool.query(
+    rawUser
+      ? "SELECT id, role, name, full_name, phone, email, status, path FROM hierarchy_users WHERE id = ? AND role IN ('ZSM','RSM','ASM','BSM')"
+      : "SELECT id, role, name, full_name, phone, email, status, path FROM hierarchy_users WHERE id = ? AND role = 'ZSM'",
+    [id]
+  );
+  if (rows.length === 0) {
+    return { error: rawUser ? "Hierarchy member not found" : "Diamond manager not found or inactive", statusCode: 404 };
+  }
+  return { user: rows[0] };
+}
+
 /**
  * 1. HIERARCHY OVERVIEW REPORT
  * Returns authorized territory metrics: role counts, shop status breakdown, distinct customers,
@@ -101,31 +161,9 @@ export async function getHierarchyOverviewReport(pool: any, caller: HierarchyUse
   const couponDate = parseDateRangeFilter(query, 'c.created_at');
   const invoiceDate = parseDateRangeFilter(query, 'i.created_at');
 
-  let effectiveUser = caller;
-  const rawZsm = query.zsm_id !== undefined ? query.zsm_id : query.user_id;
-
-  if (caller.role === 'ADMIN' && rawZsm !== undefined && rawZsm !== null && String(rawZsm).trim() !== '') {
-    const scopeStr = String(rawZsm).trim();
-    if (scopeStr.toUpperCase() !== 'ALL') {
-      const targetUserId = parseInt(scopeStr, 10);
-      if (isNaN(targetUserId) || targetUserId <= 0) {
-        return { error: "Invalid Diamond ID specified", statusCode: 400 };
-      }
-      const [uRows]: any = await pool.query(
-        "SELECT id, role, name, phone, email, status, path FROM hierarchy_users WHERE id = ? AND role = 'ZSM'",
-        [targetUserId]
-      );
-      if (uRows.length === 0) {
-        return { error: "Diamond manager not found or inactive", statusCode: 404 };
-      }
-      effectiveUser = uRows[0];
-    }
-  } else if (caller.role !== 'ADMIN' && rawZsm !== undefined && String(rawZsm).trim().toUpperCase() !== 'ALL') {
-    const targetUserId = parseInt(String(rawZsm).trim(), 10);
-    if (!isNaN(targetUserId) && targetUserId !== caller.id) {
-      return { error: "Access denied. You cannot view other territories.", statusCode: 403 };
-    }
-  }
+  const target = await resolveReportTarget(pool, caller, query);
+  if ('error' in target) return target;
+  const effectiveUser = target.user;
 
   const cacheKey = `overview:${effectiveUser.id}:${effectiveUser.role}:${JSON.stringify(query)}`;
   const cachedOverview = getReportCache(cacheKey);
@@ -138,6 +176,7 @@ export async function getHierarchyOverviewReport(pool: any, caller: HierarchyUse
       id: effectiveUser.id,
       role: effectiveUser.role,
       name: effectiveUser.name,
+      full_name: (effectiveUser as any).full_name ?? null,
       phone: effectiveUser.phone,
       status: effectiveUser.status
     },
@@ -249,46 +288,43 @@ export async function getHierarchyOverviewReport(pool: any, caller: HierarchyUse
     }
   })();
 
-  // 3. Customer Count (Distinct) (Promise - optimized to join retailers directly via cc.retailer_id)
+  // 3. Customers + issued coupons of the scope's shops, in one pass over customer_coupons.
+  // customer_coupons.retailer_id is the shop of the coupon (set at issue time), so
+  // "customers holding one of these shops' coupons" = DISTINCT cc.customer_id by cc.retailer_id.
+  // Indexed (idx_cc_retailer) and ~4x faster than joining coupons on the varchar coupon id.
+  const issued = { assigned: 0 };
   const customerCountPromise = (async () => {
-    if (effectiveUser.role === 'ADMIN') {
-      const [[{ count: custCount }]]: any = await pool.query(
-        "SELECT COUNT(DISTINCT customer_id) as count FROM customer_coupons"
-      );
-      overview.customers.total = Number(custCount || 0);
-    } else if (effectiveUser.role === 'BSM') {
-      const [[{ count: custCount }]]: any = await pool.query(
-        `SELECT COUNT(DISTINCT cc.customer_id) as count 
-         FROM customer_coupons cc
-         JOIN retailers r ON cc.retailer_id = r.id
-         WHERE r.role = 'Retailer' AND r.bsm_id = ?`,
-        [effectiveUser.id]
-      );
-      overview.customers.total = Number(custCount || 0);
-    } else {
-      const [[{ count: custCount }]]: any = await pool.query(
-        `SELECT COUNT(DISTINCT cc.customer_id) as count 
-         FROM customer_coupons cc
-         JOIN retailers r ON cc.retailer_id = r.id
-         JOIN hierarchy_users bsm ON r.bsm_id = bsm.id
-         WHERE r.role = 'Retailer' AND bsm.path LIKE CONCAT(?, '%')`,
-        [effectiveUser.path]
-      );
-      overview.customers.total = Number(custCount || 0);
-    }
+    const [[row]]: any = await pool.query(
+      `SELECT COUNT(DISTINCT cc.customer_id) AS customers, COUNT(*) AS assigned
+       FROM customer_coupons cc
+       JOIN retailers r ON r.id = cc.retailer_id
+       ${shopScope.joinSql}
+       WHERE ${shopScope.whereSql}`,
+      [...shopScope.params]
+    );
+    overview.customers.total = Number(row?.customers || 0);
+    issued.assigned = Number(row?.assigned || 0);
   })();
 
-  // 4. Coupon Breakdown (Promise)
+  // 4. Coupon Breakdown (Promise). Without a date filter: coupons of the scope's shops (index-only),
+  // assigned = issued coupons from step 3, available = the rest. With a date filter (coupon
+  // created_at) the assigned / available split is counted on those coupons directly.
   const couponBreakdownPromise = (async () => {
-    let couponSql = `
+    const dated = Boolean(couponDate.sql);
+    let couponSql = dated
+      ? `
       SELECT 
         COUNT(*) as total,
         SUM(CASE WHEN cc.coupon_id IS NOT NULL THEN 1 ELSE 0 END) as assigned,
-        SUM(CASE WHEN cc.coupon_id IS NULL THEN 1 ELSE 0 END) as available,
-        SUM(CASE WHEN c.is_winner = 1 THEN 1 ELSE 0 END) as winners
+        SUM(CASE WHEN cc.coupon_id IS NULL THEN 1 ELSE 0 END) as available
       FROM coupons c
       JOIN retailers r ON c.retailer_id = r.id
       LEFT JOIN customer_coupons cc ON cc.coupon_id = c.id
+    `
+      : `
+      SELECT COUNT(*) as total
+      FROM coupons c
+      JOIN retailers r ON c.retailer_id = r.id
     `;
     const couponParams: any[] = [];
     if (effectiveUser.role === 'ADMIN') {
@@ -306,12 +342,33 @@ export async function getHierarchyOverviewReport(pool: any, caller: HierarchyUse
     }
 
     const [couponRows]: any = await pool.query(couponSql, couponParams);
+    if (!dated) {
+      await customerCountPromise;
+      const total = Number(couponRows[0]?.total || 0);
+      overview.coupons.total = total;
+      overview.coupons.assigned = issued.assigned;
+      overview.coupons.available = Math.max(0, total - issued.assigned);
+      return;
+    }
     if (couponRows.length > 0) {
       overview.coupons.total = Number(couponRows[0].total || 0);
       overview.coupons.assigned = Number(couponRows[0].assigned || 0);
       overview.coupons.available = Number(couponRows[0].available || 0);
-      overview.coupons.winners = Number(couponRows[0].winners || 0);
     }
+  })();
+
+  // 4b. Prize winners: declared (announced, COMPLETED batch, not reverted), by the winner's
+  // hierarchy snapshot taken at draw time (winners.bsm_id / asm_id / rsm_id / zsm_id).
+  const winnersPromise = (async () => {
+    const w = buildDeclaredWinnersScope(effectiveUser);
+    const [[row]]: any = await pool.query(
+      `SELECT COUNT(*) AS winners
+       FROM winners w
+       JOIN draw_batches db ON db.batch_id = w.batch_id AND db.status = 'COMPLETED'
+       WHERE ${DECLARED_WINNER_SQL} ${w.sql}`,
+      w.params
+    );
+    overview.coupons.winners = Number(row?.winners || 0);
   })();
 
   // 5. Invoices / Sales Totals (Promise)
@@ -366,6 +423,7 @@ export async function getHierarchyOverviewReport(pool: any, caller: HierarchyUse
     shopCountsPromise,
     customerCountPromise,
     couponBreakdownPromise,
+    winnersPromise,
     invoicesPromise
   ]);
 
@@ -774,45 +832,54 @@ export async function getScopedShopReports(pool: any, caller: HierarchyUser, opt
   };
   const orderCol = sortMap[sortBy] || 'r.id';
 
-  // Data query with pre-aggregated subqueries (prevents aggregate inflation)
+  // 1) The page of shops; 2) their coupon / customer / invoice stats, aggregated for those shop ids
+  // only (indexed by retailer_id) instead of grouping the whole tables on every request.
   const dataParams = [...params, limit, offset];
   const [shops]: any = await pool.query(
     `SELECT 
        r.id, r.retailer_ref_id, r.shop_name, r.owner_name, r.contact_no, r.email,
        r.address, r.city, r.state, r.district, r.taluka, r.pin,
        r.status, r.payment_status, r.event_fees, r.coupon_limit, r.extra_coupon_limit, r.created_at, r.bsm_id,
-       bsm.name as bsm_name, bsm.phone as bsm_phone,
-       COALESCE(c_stats.total_coupons, 0) as coupon_count,
-       COALESCE(c_stats.issued_coupons, 0) as issued_coupon_count,
-       COALESCE(cust_stats.total_customers, 0) as customer_count,
-       COALESCE(inv_stats.total_invoices, 0) as invoice_count,
-       COALESCE(inv_stats.total_revenue, 0) as total_revenue
+       bsm.name as bsm_name, bsm.phone as bsm_phone
      FROM retailers r
      ${joinHierarchyBsm}
-     LEFT JOIN (
-       SELECT 
-         retailer_id, 
-         COUNT(*) as total_coupons,
-         SUM(CASE WHEN status = 'Assigned' THEN 1 ELSE 0 END) as issued_coupons
-       FROM coupons 
-       GROUP BY retailer_id
-     ) c_stats ON c_stats.retailer_id = r.id
-     LEFT JOIN (
-       SELECT cp.retailer_id, COUNT(DISTINCT cc.customer_id) as total_customers 
-       FROM customer_coupons cc
-       JOIN coupons cp ON cc.coupon_id = cp.id
-       GROUP BY cp.retailer_id
-     ) cust_stats ON cust_stats.retailer_id = r.id
-     LEFT JOIN (
-       SELECT retailer_id, COUNT(*) as total_invoices, SUM(grand_total) as total_revenue
-       FROM invoices
-       GROUP BY retailer_id
-     ) inv_stats ON inv_stats.retailer_id = r.id
      ${whereSQL}
      ORDER BY ${orderCol} ${sortOrder}
      LIMIT ? OFFSET ?`,
     dataParams
   );
+
+  const shopIds: number[] = shops.map((r: any) => Number(r.id));
+  if (shopIds.length > 0) {
+    const [[cRows], [custRows], [invRows]]: any = await Promise.all([
+      pool.query(
+        `SELECT retailer_id, COUNT(*) as total_coupons,
+                SUM(CASE WHEN status = 'Assigned' THEN 1 ELSE 0 END) as issued_coupons
+         FROM coupons WHERE retailer_id IN (?) GROUP BY retailer_id`,
+        [shopIds]
+      ),
+      pool.query(
+        `SELECT retailer_id, COUNT(DISTINCT customer_id) as total_customers
+         FROM customer_coupons WHERE retailer_id IN (?) GROUP BY retailer_id`,
+        [shopIds]
+      ),
+      pool.query(
+        `SELECT retailer_id, COUNT(*) as total_invoices, SUM(grand_total) as total_revenue
+         FROM invoices WHERE retailer_id IN (?) GROUP BY retailer_id`,
+        [shopIds]
+      ),
+    ]);
+    const byShop = (rows: any[]) => new Map<number, any>(rows.map((x: any) => [Number(x.retailer_id), x]));
+    const cMap = byShop(cRows), custMap = byShop(custRows), invMap = byShop(invRows);
+    for (const sh of shops) {
+      const id = Number(sh.id);
+      sh.coupon_count = Number(cMap.get(id)?.total_coupons || 0);
+      sh.issued_coupon_count = Number(cMap.get(id)?.issued_coupons || 0);
+      sh.customer_count = Number(custMap.get(id)?.total_customers || 0);
+      sh.invoice_count = Number(invMap.get(id)?.total_invoices || 0);
+      sh.total_revenue = Number(invMap.get(id)?.total_revenue || 0);
+    }
+  }
 
   const isAdjusted = isRevenueAdjustmentEnabled();
   const factor = getRevenueAdjustmentMultiplier();
@@ -888,13 +955,22 @@ export async function getScopedShopDetail(pool: any, caller: HierarchyUser, shop
     `SELECT 
        COUNT(*) as total,
        SUM(CASE WHEN cc.coupon_id IS NOT NULL THEN 1 ELSE 0 END) as assigned,
-       SUM(CASE WHEN cc.coupon_id IS NULL THEN 1 ELSE 0 END) as available,
-       SUM(CASE WHEN c.is_winner = 1 THEN 1 ELSE 0 END) as winners
+       SUM(CASE WHEN cc.coupon_id IS NULL THEN 1 ELSE 0 END) as available
      FROM coupons c
      LEFT JOIN customer_coupons cc ON cc.coupon_id = c.id
      WHERE c.retailer_id = ?`,
     [shopId]
   );
+  // Prize winners of this shop: declared winners on the shop's coupons (coupons.is_winner is not kept)
+  const [[shopWinners]]: any = await pool.query(
+    `SELECT COUNT(*) AS winners
+     FROM winners w
+     JOIN coupons c ON c.id = w.coupon_id
+     JOIN draw_batches db ON db.batch_id = w.batch_id AND db.status = 'COMPLETED'
+     WHERE c.retailer_id = ? AND ${DECLARED_WINNER_SQL}`,
+    [shopId]
+  );
+  couponStats.winners = Number(shopWinners?.winners || 0);
 
   // Authoritative total allocated coupons:
   // Higher of retailer's allocated limits (coupon_limit + extra_coupon_limit) or coupons inventory count
@@ -980,8 +1056,8 @@ export async function getScopedCustomerReports(pool: any, caller: HierarchyUser,
   if (shop_id) {
     const targetShopId = parseInt(shop_id, 10);
     if (!isNaN(targetShopId) && targetShopId > 0) {
-      whereClauses.push("(cp.retailer_id = ? OR cc.retailer_id = ?)");
-      params.push(targetShopId, targetShopId);
+      whereClauses.push("cc.retailer_id = ?");
+      params.push(targetShopId);
     }
   }
 
@@ -1024,18 +1100,23 @@ export async function getScopedCustomerReports(pool: any, caller: HierarchyUser,
 
   const whereSQL = `WHERE ${whereClauses.join(' AND ')}`;
 
-  // Count distinct customers matching filters
-  const [countRows]: any = await pool.query(
-    `SELECT COUNT(DISTINCT cust.id) as total
+  // Count distinct customers matching filters (customers table joined only when a filter needs it)
+  const needsCustomerTable = whereSQL.includes('cust.');
+  const countPromise = pool.query(
+    needsCustomerTable
+      ? `SELECT COUNT(DISTINCT cust.id) as total
      FROM customers cust
      JOIN customer_coupons cc ON cc.customer_id = cust.id
-     JOIN coupons cp ON cc.coupon_id = cp.id
-     JOIN retailers r ON (cp.retailer_id = r.id OR cc.retailer_id = r.id)
+     JOIN retailers r ON cc.retailer_id = r.id
+     LEFT JOIN hierarchy_users bsm ON r.bsm_id = bsm.id
+     ${whereSQL}`
+      : `SELECT COUNT(DISTINCT cc.customer_id) as total
+     FROM customer_coupons cc
+     JOIN retailers r ON cc.retailer_id = r.id
      LEFT JOIN hierarchy_users bsm ON r.bsm_id = bsm.id
      ${whereSQL}`,
     params
   );
-  const total = Number(countRows[0]?.total || 0);
 
   // Sorting
   const sortMap: Record<string, string> = {
@@ -1046,8 +1127,34 @@ export async function getScopedCustomerReports(pool: any, caller: HierarchyUser,
   };
   const orderCol = sortMap[sortBy] || 'cust.id';
 
-  // Fetch paginated customers with aggregated shops
-  const dataParams = [...params, limit, offset];
+  // 1) The page of customer ids; 2) their aggregated coupons / shops (only those ids).
+  // Default sort (customer id) without customer filters: no customers-table join needed.
+  const idsFromCouponsOnly = !needsCustomerTable && orderCol === 'cust.id';
+  const idsPromise = pool.query(
+    idsFromCouponsOnly
+      ? `SELECT cc.customer_id AS id
+     FROM customer_coupons cc
+     JOIN retailers r ON cc.retailer_id = r.id
+     LEFT JOIN hierarchy_users bsm ON r.bsm_id = bsm.id
+     ${whereSQL}
+     GROUP BY cc.customer_id
+     ORDER BY cc.customer_id ${sortOrder}
+     LIMIT ? OFFSET ?`
+      : `SELECT cust.id
+     FROM customers cust
+     JOIN customer_coupons cc ON cc.customer_id = cust.id
+     JOIN retailers r ON cc.retailer_id = r.id
+     LEFT JOIN hierarchy_users bsm ON r.bsm_id = bsm.id
+     ${whereSQL}
+     GROUP BY cust.id
+     ORDER BY ${orderCol} ${sortOrder}
+     LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+  const [[countRows], [idRows]]: any = await Promise.all([countPromise, idsPromise]);
+  const total = Number(countRows[0]?.total || 0);
+  const pageIds: number[] = idRows.map((x: any) => Number(x.id));
+  const dataParams = [...params, pageIds.length ? pageIds : [0]];
   const [customers]: any = await pool.query(
     `SELECT 
        cust.id, cust.name, cust.mobile, cust.is_disqualified, cust.created_at,
@@ -1059,13 +1166,11 @@ export async function getScopedCustomerReports(pool: any, caller: HierarchyUser,
        GROUP_CONCAT(DISTINCT bsm.name SEPARATOR ', ') as bsm_names
      FROM customers cust
      JOIN customer_coupons cc ON cc.customer_id = cust.id
-     JOIN coupons cp ON cc.coupon_id = cp.id
-     JOIN retailers r ON (cp.retailer_id = r.id OR cc.retailer_id = r.id)
+     JOIN retailers r ON cc.retailer_id = r.id
      LEFT JOIN hierarchy_users bsm ON r.bsm_id = bsm.id
-     ${whereSQL}
+     ${whereSQL} AND cust.id IN (?)
      GROUP BY cust.id, cust.name, cust.mobile, cust.is_disqualified, cust.created_at
-     ORDER BY ${orderCol} ${sortOrder}
-     LIMIT ? OFFSET ?`,
+     ORDER BY ${orderCol} ${sortOrder}`,
     dataParams
   );
 
