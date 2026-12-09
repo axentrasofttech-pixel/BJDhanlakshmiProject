@@ -2186,11 +2186,28 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                 <h1 className="dl-display dl-gold-text uppercase mt-1" style={{ fontSize: 'clamp(32px, 3.4vw, 56px)' }}>
                   WINNERS DECLARED
                 </h1>
-                {activeScope?.bsmName && (
+                {(activeScope?.drawLevel || activeLevel) === 'BSM' && revealScopeText(activeScope?.scopeName) ? (
+                  /* Silver draw: the location first (always fully visible), then the Silver names (truncated) */
+                  <p
+                    data-testid="winners-location-line"
+                    className="mt-1.5 font-semibold flex items-baseline justify-center sm:justify-start gap-2 min-w-0"
+                    style={{ fontSize: 'var(--dl-fs-md)', color: 'var(--dl-text-md)' }}
+                  >
+                    <span data-testid="winners-location-name" className="shrink-0 whitespace-nowrap" style={{ color: '#fff', fontWeight: 800 }}>
+                      <span aria-hidden="true">📍 </span>
+                      {revealScopeText(activeScope?.scopeName)}
+                    </span>
+                    {activeScope?.bsmName && (
+                      <span data-testid="winners-silver-names" className="min-w-0 truncate" title={`${levelLabel('BSM')}: ${activeScope.bsmName}`}>
+                        &middot; {levelLabel('BSM')}: {activeScope.bsmName}
+                      </span>
+                    )}
+                  </p>
+                ) : activeScope?.bsmName ? (
                   <p className="mt-1.5 font-semibold truncate" style={{ fontSize: 'var(--dl-fs-md)', color: 'var(--dl-text-md)' }} title={activeScope.bsmName}>
                     {levelLabel('BSM')}: {activeScope.bsmName}
                   </p>
-                )}
+                ) : null}
               </div>
             </div>
 

@@ -148,7 +148,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     state = 'live';
     const live = await ctx.newPage();
     watch(live, 'live');
-    await live.goto(`${BASE}/live`, { waitUntil: 'domcontentloaded' });
+    await live.goto(`${BASE}/live-screen`, { waitUntil: 'domcontentloaded' });
     await sleep(5000);
     await ok(live, 'live screen');
   } catch (e) {
