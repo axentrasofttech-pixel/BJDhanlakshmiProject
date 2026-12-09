@@ -112,7 +112,7 @@ function partC() {
   const on = renderToStaticMarkup(<PrizeWinnersTable rows={[ROW]} smsDisabled={false} onOpen={() => {}} onSend={() => {}} />);
   check(!/data-testid="winner-send-sms"[^>]* disabled=""/.test(on) && !/disabled=""[^>]*data-testid="winner-send-sms"/.test(on), 'flags on: Send SMS enabled');
   const th = [...on.matchAll(/<th[^>]*>(.*?)<\/th>/g)].length;
-  check(th === 8 && (on.match(/<col /g) || []).length === 8 && /9921221009/.test(on) && /BR193056732/.test(on) && /DMH0FHW9K/.test(on), '8 columns, full mobile, loan + coupon');
+  check(th === 9 && (on.match(/<col /g) || []).length === 9 && /Coupon Assigned/.test(on) && /9921221009/.test(on) && /BR193056732/.test(on) && /DMH0FHW9K/.test(on), '9 columns (with Coupon Assigned), full mobile, loan + coupon');
 
   check(smsSentLabel('2026-12-07T10:12:00.000Z') === '07-12 15:42', 'Sent dd-mm hh:mm in IST', smsSentLabel('2026-12-07T10:12:00.000Z'));
   check(/Sent 07-12 15:42/.test(renderToStaticMarkup(<SmsBadge status="SENT" sentAt={SENT_ROW.sms_sent_at} />)) && /Not sent/.test(renderToStaticMarkup(<SmsBadge status="NOT_SENT" />)) && /Failed/.test(renderToStaticMarkup(<SmsBadge status="FAILED" error="x" />)), 'badges: Not sent / Sent dd-mm hh:mm / Failed');
@@ -340,7 +340,7 @@ async function partE() {
     await wb.xlsx.load(xl.buf as any);
     const sh = wb.worksheets[0];
     const hdr = (sh.getRow(5).values as any[]).slice(1).join('|');
-    check(hdr === '#|Name|Mobile|Loan No.|Coupon|Level|Location|Shop|Diamond' && sh.actualRowCount >= 4 + d2!.total, `Excel opens: same columns, ${d2!.total} rows`, hdr);
+    check(hdr === '#|Name|Mobile|Loan No.|Coupon|Coupon Assigned (IST)|Level|Location|Shop|Diamond' && sh.actualRowCount >= 4 + d2!.total, `Excel opens: same columns, ${d2!.total} rows`, hdr);
     check(String(sh.getRow(1).getCell(1).value).includes(`— ${d2!.prize.prize_name} Winners`), 'Excel title "Dhanlakshmi Mahaevents — <Prize> Winners"');
   } finally {
     setWinnerSmsProvider(null);

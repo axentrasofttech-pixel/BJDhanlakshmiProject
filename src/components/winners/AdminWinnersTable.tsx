@@ -27,10 +27,10 @@ export const LEVEL_BADGE: Record<string, string> = {
 };
 export const badgeCls = (level: string) => LEVEL_BADGE[String(level || '').toUpperCase()] || 'bg-gray-100 text-gray-700 border-gray-200';
 
-type ColKey = 'loan' | 'prize' | 'place' | 'hierarchy' | 'declared';
-const COLS: ColKey[] = ['loan', 'prize', 'place', 'hierarchy', 'declared'];
+type ColKey = 'loan' | 'assigned' | 'prize' | 'place' | 'hierarchy' | 'declared';
+const COLS: ColKey[] = ['loan', 'assigned', 'prize', 'place', 'hierarchy', 'declared'];
 /** Relative widths (%) of a full table; hidden columns give their share to the rest. */
-const WIDTH: Record<'winner' | ColKey, number> = { winner: 20, loan: 15, prize: 17, place: 15, hierarchy: 21, declared: 12 };
+const WIDTH: Record<'winner' | ColKey, number> = { winner: 19, loan: 12, assigned: 11, prize: 15, place: 14, hierarchy: 18, declared: 11 };
 const STORAGE_KEY = 'dl_admin_winners_columns';
 
 function loadHidden(): ColKey[] {
@@ -175,6 +175,7 @@ export default function AdminWinnersTable(props: {
   const show = (k: ColKey) => !hidden.includes(k);
   const labels: Record<ColKey, string> = {
     loan: t('winnersExplorer.colLoan'),
+    assigned: t('winnersExplorer.colCouponAssigned'),
     prize: t('winnersExplorer.colPrize'),
     place: t('winnersExplorer.colLocation'),
     hierarchy: t('winnersExplorer.colHierarchy'),
@@ -184,8 +185,9 @@ export default function AdminWinnersTable(props: {
   const sum = visible.reduce((a, k) => a + WIDTH[k], 0);
   const pct = (k: 'winner' | ColKey) => `${((WIDTH[k] / sum) * 100).toFixed(2)}%`;
 
-  const th = 'sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-4 h-10 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 border-b border-slate-200';
-  const td = 'px-4 py-3 align-middle border-b border-slate-100';
+  // narrow gutters + two-line headers: every column (Declared included) fits without sideways scroll from 1366 px
+  const th = 'sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-2.5 first:pl-4 last:pr-4 h-10 text-left text-[11px] leading-[1.15] font-semibold uppercase tracking-[0.04em] text-slate-500 border-b border-slate-200';
+  const td = 'px-2.5 first:pl-4 last:pr-4 py-3 align-middle border-b border-slate-100';
   const sub = 'block truncate text-xs text-slate-500 mt-0.5';
 
   return (
@@ -205,6 +207,7 @@ export default function AdminWinnersTable(props: {
               <tr>
                 <th className={th}>{t('winnersExplorer.colWinner')}</th>
                 {show('loan') && <th className={th}>{labels.loan}</th>}
+                {show('assigned') && <th className={th}>{labels.assigned}</th>}
                 {show('prize') && <th className={th}>{labels.prize}</th>}
                 {show('place') && <th className={th}>{labels.place}</th>}
                 {show('hierarchy') && <th className={th}>{labels.hierarchy}</th>}
@@ -215,6 +218,7 @@ export default function AdminWinnersTable(props: {
               {props.rows.map((w, i) => {
                 const bg = `${i % 2 ? 'bg-slate-50/60' : 'bg-white'} group-hover:bg-blue-50/70 group-focus-visible:bg-blue-50/70`;
                 const [date, time] = splitDateTime(w.declared_at_ist);
+                const [aDate, aTime] = splitDateTime(w.coupon_assigned_ist || '');
                 const hLine = hierarchyLine(w);
                 return (
                   <tr
@@ -239,6 +243,12 @@ export default function AdminWinnersTable(props: {
                       <td className={`${td} ${bg}`} data-testid="winner-loan">
                         <span className="block truncate font-mono text-[13px] font-semibold text-[#1557B0]" title={w.loan_number}>{w.loan_number || '—'}</span>
                         <span className={`${sub} font-mono text-[11px]`} title={w.coupon_code}>{w.coupon_code || '—'}</span>
+                      </td>
+                    )}
+                    {show('assigned') && (
+                      <td className={`${td} ${bg}`} title={w.coupon_assigned_ist || undefined} data-testid="winner-coupon-assigned">
+                        <span className="block truncate text-slate-800 tabular-nums">{aDate}</span>
+                        {aTime && <span className={`${sub} tabular-nums`}>{aTime}</span>}
                       </td>
                     )}
                     {show('prize') && (
@@ -305,6 +315,7 @@ export default function AdminWinnersTable(props: {
                       <span className="min-w-0 truncate font-mono text-slate-500 text-right">{w.coupon_code || '—'}</span>
                       <span className="min-w-0 truncate text-slate-700">{w.location_name || '—'}</span>
                       <span className="min-w-0 truncate text-slate-500 text-right tabular-nums">{date}{time ? `, ${time}` : ''}</span>
+                      <span className="col-span-2 min-w-0 truncate text-slate-500">{t('winnersExplorer.colCouponAssigned')}: <span className="tabular-nums text-slate-700">{w.coupon_assigned_ist || '—'}</span></span>
                     </div>
                   </div>
                 </div>
@@ -444,6 +455,7 @@ export function WinnerDrawer(props: { w: AdminWinnerRow; getToken: () => string;
 
           {field(t('winnersExplorer.colLoan'), <span className="font-mono font-semibold">{w.loan_number}</span>, <CopyButton value={w.loan_number} label={t('winnersExplorer.colLoan')} />)}
           {field(t('winnersExplorer.colCoupon'), <span className="font-mono">{w.coupon_code}</span>, <CopyButton value={w.coupon_code} label={t('winnersExplorer.colCoupon')} />)}
+          {field(t('winnersExplorer.colCouponAssigned'), <span className="tabular-nums">{w.coupon_assigned_ist || '—'}</span>)}
           {field(
             t('winnersExplorer.colPrize'),
             <span className="inline-flex items-center gap-2 flex-wrap">

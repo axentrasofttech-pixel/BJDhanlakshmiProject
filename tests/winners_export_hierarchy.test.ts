@@ -31,7 +31,7 @@ function check(name: string, ok: boolean, detail = '') {
 }
 
 const EXPECTED_HEADERS = [
-  'Winner #', 'Customer Name', 'Mobile', 'Loan Number', 'Coupon Code', 'Prize', 'Draw Level', 'Shop (Retailer)',
+  'Winner #', 'Customer Name', 'Mobile', 'Loan Number', 'Coupon Code', 'Coupon Assigned (IST)', 'Prize', 'Draw Level', 'Shop (Retailer)',
   'Location', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Batch ID', 'Declared Date/Time (IST)',
 ];
 
@@ -154,9 +154,15 @@ async function main() {
     check('filter on the header row (all columns)', af === `A4:${lastCol}4`, JSON.stringify(af));
     const widthOk = EXPECTED_HEADERS.every((h, i) => {
       const w = Number(ws.getColumn(i + 1).width || 0);
-      const longest = Math.max(h.length, ...rows.map((row) => String(row[h] || '').length));
+      // the date column shows as "07 Dec 2026, 03:45 PM" (21 characters), not as String(Date)
+      const longest = h === 'Coupon Assigned (IST)' ? h.length : Math.max(h.length, ...rows.map((row) => String(row[h] || '').length));
       return w >= Math.min(60, longest) && w <= 62;
     });
+    const assignedCol = EXPECTED_HEADERS.indexOf('Coupon Assigned (IST)') + 1;
+    const assignedCells: any[] = [];
+    ws.eachRow((row, n) => { if (n > 4) assignedCells.push(row.getCell(assignedCol).value); });
+    check('Coupon Assigned: right after Coupon Code, a real date cell or "—"', assignedCol === EXPECTED_HEADERS.indexOf('Coupon Code') + 2
+      && assignedCells.length > 0 && assignedCells.every((v) => v instanceof Date || v === '—'), assignedCells.slice(0, 3).map(String).join(' | '));
     check('column widths fitted to the content', widthOk, EXPECTED_HEADERS.map((_, i) => ws.getColumn(i + 1).width).join(','));
     check('search/filters applied: only the 5 fixture winners', rows.length === 5 && rows.every((row) => row['Customer Name'].startsWith(tag)), String(rows.length));
 

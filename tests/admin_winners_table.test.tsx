@@ -49,9 +49,9 @@ function partB() {
   console.log('B. table');
   const html = renderToStaticMarkup(<AdminWinnersTable rows={[W]} getToken={() => ''} />);
   const heads = [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
-  check(heads.length === 6 && !heads.includes('Coupon'), '6 columns, no Coupon column', heads.join(','));
+  check(heads.length === 7 && !heads.includes('Coupon') && heads[1] === 'Loan No.' && heads[2] === 'Coupon Assigned', '7 columns, no Coupon column, Coupon Assigned after Loan No. / coupon', heads.join(','));
   check(/table-fixed/.test(html) && /overflow-x-hidden/.test(html) && !/min-w-max/.test(html), 'fixed layout, no sideways scroll');
-  check((html.match(/<col /g) || []).length === 6, 'balanced widths (colgroup)');
+  check((html.match(/<col /g) || []).length === 7, 'balanced widths (colgroup)');
   check(/DMH0FHW9K/.test(html) && html.indexOf('BR193056732') < html.indexOf('DMH0FHW9K'), 'coupon under the loan no.');
   const hier = html.match(/<td[^>]*data-testid="winner-hierarchy"[^>]*>([\s\S]*?)<\/td>/);
   check(!!hier && (hier[1].match(/<span/g) || []).length === 2 && /title="Diamond — Sandip Karale ›/.test(hier[0]), 'hierarchy: 2 lines + full breadcrumb title');

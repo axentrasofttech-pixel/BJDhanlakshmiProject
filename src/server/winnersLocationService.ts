@@ -19,11 +19,14 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import {
   DECLARED_AT,
+  EXCEL_DATETIME_FORMAT,
   EXPORT_MAX_ROWS,
   HIERARCHY_COLUMNS,
   SELECT_COLUMNS,
   WinnersFilters,
   buildBase,
+  excelISTDate,
+  exportCellLength,
   mapRow,
 } from './winnersQueryService';
 import { formatISTDateTime, getTodayIST } from '../utils/timezone';
@@ -129,11 +132,18 @@ function filterNote(filters: WinnersFilters, extra: { diamondName?: string } = {
   ].filter(Boolean).join('  ·  ');
 }
 
-const COLUMNS = ['#', 'Customer', 'Mobile', 'Loan No.', 'Coupon', 'Prize', 'Level', 'Shop', 'Declared (IST)'];
+const COLUMNS = ['#', 'Customer', 'Mobile', 'Loan No.', 'Coupon', 'Coupon Assigned (IST)', 'Prize', 'Level', 'Shop', 'Declared (IST)'];
+/** Position (0-based) of "Coupon Assigned" in COLUMNS: text in the PDF, a real date cell in Excel. */
+const ASSIGNED_COL = 5;
 const rowValues = (w: any, i: number): (string | number)[] => [
   i + 1, w.customer_name || '', w.customer_mobile || '', w.loan_number || '', w.coupon_code || '',
-  w.prize_name || '', levelLabel(w.draw_level), w.shop_name || '', w.declared_at_ist || '',
+  w.coupon_assigned_ist || '—', w.prize_name || '', levelLabel(w.draw_level), w.shop_name || '', w.declared_at_ist || '',
 ];
+const excelRowValues = (w: any, i: number): (string | number | Date)[] => {
+  const r: (string | number | Date)[] = rowValues(w, i);
+  r[ASSIGNED_COL] = excelISTDate(w.coupon_assigned_at);
+  return r;
+};
 
 const slug = (s: string) => s.normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'location';
 
@@ -158,8 +168,8 @@ export function safeSheetName(name: string, used: Set<string>): string {
 const NAVY = 'FF0B1F3A';
 const BLUE = 'FF1557B0';
 
-function colWidths(rows: (string | number)[][], headers: string[], max = 60) {
-  return headers.map((h, i) => Math.min(max, Math.max(8, rows.reduce((m, r) => Math.max(m, String(r[i] ?? '').length), h.length + 3) + 2)));
+function colWidths(rows: (string | number | Date)[][], headers: string[], max = 60) {
+  return headers.map((h, i) => Math.min(max, Math.max(8, rows.reduce((m, r) => Math.max(m, exportCellLength(r[i])), h.length + 3) + 2)));
 }
 
 function titleRow(ws: any, row: number, lastCol: number, text: string, style: 'title' | 'sub' | 'note') {
@@ -197,9 +207,10 @@ function headerRow(ws: any, row: number, headers: string[]) {
 
 async function writeLocationSheet(wb: any, sheetName: string, g: LocationGroup, meta: { exportedAt: string; note: string; masked: boolean }) {
   const HEADER_ROW = 5;
-  const data = g.winners.map(rowValues);
+  const data = g.winners.map(excelRowValues);
   const ws = wb.addWorksheet(sheetName, { views: [{ state: 'frozen', ySplit: HEADER_ROW }] });
-  ws.columns = colWidths(data, COLUMNS).map((width) => ({ width }));
+  ws.columns = colWidths(data, COLUMNS).map((width, i) =>
+    i === ASSIGNED_COL ? { width, style: { numFmt: EXCEL_DATETIME_FORMAT, alignment: { horizontal: 'left' as const } } } : { width });
   const n = COLUMNS.length;
   titleRow(ws, 1, n, EVENT_TITLE, 'title');
   titleRow(ws, 2, n, `Location: ${g.location_name}   ·   Diamond: ${g.diamond_name || '—'}`, 'sub');
@@ -284,15 +295,16 @@ const COVER_HEADER_H = 134;
 
 /** Winner table columns (A4 landscape usable width 782 pt). */
 const PDF_COLS: { title: string; w: number; align?: 'left' | 'right' | 'center' }[] = [
-  { title: '#', w: 28, align: 'right' },
-  { title: 'Customer', w: 146 },
-  { title: 'Mobile', w: 72 },
-  { title: 'Loan No.', w: 86 },
-  { title: 'Coupon', w: 72 },
-  { title: 'Prize', w: 92 },
-  { title: 'Level', w: 52 },
-  { title: 'Shop', w: 126 },
-  { title: 'Declared (IST)', w: 108 },
+  { title: '#', w: 24, align: 'right' },
+  { title: 'Customer', w: 124 },
+  { title: 'Mobile', w: 64 },
+  { title: 'Loan No.', w: 76 },
+  { title: 'Coupon', w: 64 },
+  { title: 'Coupon Assigned', w: 104 },
+  { title: 'Prize', w: 82 },
+  { title: 'Level', w: 46 },
+  { title: 'Shop', w: 94 },
+  { title: 'Declared (IST)', w: 104 },
 ];
 const SUMMARY_COLS: { title: string; w: number; align?: 'left' | 'right' | 'center' }[] = [
   { title: 'Location', w: 130 },
@@ -510,6 +522,7 @@ export async function streamWinnerPdf(out: NodeJS.WritableStream, w: any) {
   };
   row('Loan No.', String(w.loan_number || ''));
   row('Coupon', String(w.coupon_code || ''));
+  row('Coupon assigned', String(w.coupon_assigned_ist || ''));
   row('Prize', String(w.prize_name || ''));
   row('Draw level', levelLabel(w.draw_level));
   row('Location', String(w.location_name || ''));

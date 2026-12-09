@@ -586,7 +586,7 @@ export function JobPanel(props: { job: SmsJob; canRetry: boolean; onRetry: () =>
 
 export function PrizeWinnersTable(props: { rows: PrizeWinnerRow[]; smsDisabled: boolean; smsTitle?: string; onOpen: (w: PrizeWinnerRow) => void; onSend: (w: PrizeWinnerRow) => void }) {
   const { t } = useTranslation();
-  const th = 'sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-2.5 h-10 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 border-b border-slate-200 whitespace-nowrap overflow-hidden text-ellipsis';
+  const th = 'sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-2.5 h-10 text-left text-[11px] leading-[1.15] font-semibold uppercase tracking-[0.04em] text-slate-500 border-b border-slate-200 overflow-hidden';
   const td = 'px-2.5 py-3 align-middle border-b border-slate-100';
   const sub = 'block truncate text-xs text-slate-500 mt-0.5';
   /** compact: icon only below 1536 px (table column), label from 2xl; cards always show the label. */
@@ -609,13 +609,14 @@ export function PrizeWinnersTable(props: { rows: PrizeWinnerRow[]; smsDisabled: 
       <div className="hidden lg:block overflow-y-auto overflow-x-hidden max-h-[70vh]">
         <table className="w-full table-fixed border-separate border-spacing-0 text-sm text-slate-800">
           <colgroup>
-            <col style={{ width: '19%' }} /><col style={{ width: '14%' }} /><col style={{ width: '8%' }} /><col style={{ width: '14%' }} />
-            <col style={{ width: '16%' }} /><col style={{ width: '10%' }} /><col style={{ width: '11%' }} /><col className="w-14 2xl:w-32" />
+            <col style={{ width: '15.5%' }} /><col style={{ width: '11.5%' }} /><col style={{ width: '11%' }} /><col style={{ width: '8%' }} /><col style={{ width: '12%' }} />
+            <col style={{ width: '12%' }} /><col style={{ width: '11%' }} /><col style={{ width: '10%' }} /><col className="w-14 2xl:w-32" />
           </colgroup>
           <thead>
             <tr>
               <th className={th}>{t('winnersExplorer.colWinner')}</th>
               <th className={th}>{t('winnersExplorer.colLoan')}</th>
+              <th className={th}>{t('winnersExplorer.colCouponAssigned')}</th>
               <th className={th}>{t('prizeWise.colLevel')}</th>
               <th className={th}>{t('winnersExplorer.colLocation')}</th>
               <th className={th}>{t('winnersExplorer.colHierarchy')}</th>
@@ -628,6 +629,7 @@ export function PrizeWinnersTable(props: { rows: PrizeWinnerRow[]; smsDisabled: 
             {props.rows.map((w, i) => {
               const bg = `${i % 2 ? 'bg-slate-50/60' : 'bg-white'} group-hover:bg-blue-50/70 group-focus-visible:bg-blue-50/70`;
               const [date, time] = splitDateTime(w.declared_at_ist);
+              const [aDate, aTime] = splitDateTime(w.coupon_assigned_ist || '');
               return (
                 <tr
                   key={w.id}
@@ -651,6 +653,10 @@ export function PrizeWinnersTable(props: { rows: PrizeWinnerRow[]; smsDisabled: 
                   <td className={`${td} ${bg}`}>
                     <span className="block truncate font-mono text-[13px] font-semibold text-[#1557B0]" title={w.loan_number}>{w.loan_number || '—'}</span>
                     <span className={`${sub} font-mono text-[11px]`} title={w.coupon_code}>{w.coupon_code || '—'}</span>
+                  </td>
+                  <td className={`${td} ${bg}`} title={w.coupon_assigned_ist || undefined} data-testid="prize-winner-coupon-assigned">
+                    <span className="block truncate text-slate-800 tabular-nums">{aDate}</span>
+                    {aTime && <span className={`${sub} tabular-nums`}>{aTime}</span>}
                   </td>
                   <td className={`${td} ${bg}`}><LevelPill level={w.draw_level} /></td>
                   <td className={`${td} ${bg}`}>
@@ -690,6 +696,7 @@ export function PrizeWinnersTable(props: { rows: PrizeWinnerRow[]; smsDisabled: 
                     <span className="min-w-0 truncate font-mono text-slate-500 text-right">{w.coupon_code || '—'}</span>
                     <span className="min-w-0 truncate text-slate-700">{w.location_name || '—'}</span>
                     <span className="min-w-0 truncate text-slate-500 text-right">{w.shop_name || '—'}</span>
+                    <span className="col-span-2 min-w-0 truncate text-slate-500">{t('winnersExplorer.colCouponAssigned')}: <span className="tabular-nums text-slate-700">{w.coupon_assigned_ist || '—'}</span></span>
                   </div>
                 </button>
                 <div className="mt-2.5 flex items-center justify-between gap-2">
