@@ -1738,6 +1738,11 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       </button>
     </>
   );
+  // Display order only (prize order, then reveal order); WINNER # follows it.
+  // Every hook stays ABOVE the early returns below (thank-you preview, draw-key screen): a hook after
+  // them changed the hook count at draw-key login and crashed the page (React error #310).
+  const winnersList: any[] = useMemo(() => sortWinnersForDisplay(activeBatch?.revealedWinners || []), [activeBatch?.revealedWinners]);
+
   if (previewThankYou) {
     return (
       <div className="dl-stage fixed inset-0" data-level="ZSM">
@@ -1840,8 +1845,6 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const nextSequentialLevel: DrawLevel | null =
     activeLevel === 'BSM' ? 'ASM' : activeLevel === 'ASM' ? 'RSM' : activeLevel === 'RSM' ? 'ZSM' : null;
 
-  // Display order only (prize order, then reveal order); WINNER # follows it
-  const winnersList: any[] = useMemo(() => sortWinnersForDisplay(activeBatch?.revealedWinners || []), [activeBatch?.revealedWinners]);
   const totalDeclared = activeBatch?.revealedWinnersCount || winnersList.length;
   const totalAllocated = activeBatch?.totalWinnersCount || winnersList.length;
 
