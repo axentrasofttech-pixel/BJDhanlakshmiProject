@@ -174,6 +174,7 @@ import {
 } from "./src/server/retailerWinnersService";
 import { listRetailerIssuedCoupons } from "./src/server/retailerIssuedCouponsService";
 import { registerWinnersRoutes, handleAdminWinnersPaged } from "./src/server/winnersRoutes";
+import { liveLockExpiry, LIVE_LOCK_CHECK_MS } from "./src/server/drawLiveLock";
 import { authorizeShopCustomersAccess } from "./src/server/shopCustomersAccess";
 export { authenticateToken };
 import { setupHierarchyRoutes } from "./src/server/hierarchy/hierarchyRoutes";
@@ -761,8 +762,35 @@ async function startServer() {
     }
   });
 
+  // "Draw in progress" lock of the live stage (src/server/drawLiveLock.ts): it expires when the device
+  // that controls the draw stops sending heartbeats (crash, closed browser) or the spin is long overdue.
+  // Only the in-memory lock is dropped: the batch stays IN_PROGRESS with its saved winners and any
+  // operator can resume it from the list ("Interrupted — resume").
+  const touchLiveController = () => {
+    if (activeLiveBroadcastState) activeLiveBroadcastState.controllerSeenAt = Date.now();
+  };
+  const expireLiveLockIfStale = (): boolean => {
+    const state = activeLiveBroadcastState;
+    const expiry = liveLockExpiry(state, Date.now());
+    if (!state || !expiry.expired) return false;
+    activeLiveBroadcastState = null;
+    console.warn(`[draw live lock] released ${state.batchId || '(no batch)'} (${expiry.reason}): its controlling device is gone; the draw can be resumed`);
+    io.emit('DRAW_INTERRUPTED', {
+      batchId: state.batchId || null,
+      drawLevel: state.drawLevel || null,
+      scopeId: state.scopeId || null,
+      scopeName: state.scopeName || '',
+      reason: expiry.reason,
+      serverTime: Date.now()
+    });
+    return true;
+  };
+  const liveLockTimer = setInterval(expireLiveLockIfStale, LIVE_LOCK_CHECK_MS);
+  if (typeof (liveLockTimer as any).unref === 'function') (liveLockTimer as any).unref();
+
   io.on("connection", (socket) => {
     socket.emit("SERVER_TIME", { serverTime: Date.now() });
+    expireLiveLockIfStale();
     if (activeLiveBroadcastState) {
       socket.emit("SYNC_LIVE_STATE", {
         ...maskPhonesDeep(activeLiveBroadcastState),
@@ -770,6 +798,7 @@ async function startServer() {
       });
     }
     socket.on("REQUEST_LIVE_STATE", () => {
+      expireLiveLockIfStale();
       if (activeLiveBroadcastState) {
         socket.emit("SYNC_LIVE_STATE", {
           ...maskPhonesDeep(activeLiveBroadcastState),
@@ -777,6 +806,8 @@ async function startServer() {
         });
       } else {
         socket.emit("SERVER_TIME", { serverTime: Date.now() });
+        // nothing on the live stage: a screen still following an old draw goes back to its list
+        socket.emit("NO_LIVE_DRAW", { serverTime: Date.now() });
       }
     });
   });
@@ -801,6 +832,7 @@ async function startServer() {
     '/api/draw/batch/reveal-next',
     '/api/draw/batch/execute-complete',
     '/api/draw/batch/reveal-finished',
+    '/api/draw/batch/heartbeat',
     '/api/draw/workflow/authenticate',
     '/api/draw/workflow/execute-draw',
     '/api/draw/reveal-done',
@@ -1425,6 +1457,7 @@ async function startServer() {
 
   // Get Current Live Draw State for live-screen & operator draw sync on refresh / reconnect (phones masked)
   app.get("/api/draw/live-state", authenticateDrawWorkflowToken, (_req, res) => {
+    expireLiveLockIfStale();
     const serverTime = Date.now();
     res.json({
       success: true,
@@ -2104,6 +2137,7 @@ async function startServer() {
           spinDurationMs,
           updatedAt: now
         });
+        touchLiveController(); // the device that started (or resumed) this draw controls it
         io.emit('BATCH_DRAW_STARTED', maskPhonesDeep({
           batchId: result.batch_id,
           drawLevel,
@@ -2259,6 +2293,20 @@ async function startServer() {
     }
   });
 
+  // 5a-2. Heartbeat of the device that controls the draw on the live stage (every ~5 s while its wheel
+  // screen is open). Without it the "draw in progress" lock expires (drawLiveLock.ts). live:false tells
+  // the caller that its draw is not on the live stage (lock expired, or another draw is there now).
+  app.post("/api/draw/batch/heartbeat", authenticateDrawWorkflowToken, (req, res) => {
+    const batchId = typeof req.body?.batchId === 'string' ? req.body.batchId.trim() : '';
+    if (!batchId) {
+      return res.status(400).json({ success: false, message: 'batchId is required' });
+    }
+    expireLiveLockIfStale();
+    const live = Boolean(activeLiveBroadcastState && String(activeLiveBroadcastState.batchId || '') === batchId);
+    if (live) touchLiveController();
+    res.json({ success: true, live, serverTime: Date.now() });
+  });
+
   // 5b. Synchronize Batch Wheel Spin to Live Broadcast Screen
   app.post("/api/draw/batch/spin", authenticateDrawWorkflowToken, async (req, res) => {
     const { batchId, scopeName, scopeId, totalWinnersCount, winningIndex, featuredWinner } = req.body;
@@ -2317,6 +2365,7 @@ async function startServer() {
         updatedAt: spinStartedAt
       });
     }
+    touchLiveController();
     io.emit('BATCH_SPIN_TRIGGERED', maskPhonesDeep({
       batchId,
       drawLevel,

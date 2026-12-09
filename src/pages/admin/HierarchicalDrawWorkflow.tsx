@@ -23,6 +23,7 @@ import {
   X
 } from 'lucide-react';
 import SpinWheel, { WheelSegment } from '../../components/draw/SpinWheel';
+import { isInterruptedItem } from '../../utils/drawInterrupted';
 import { useWheelFit } from '../../components/draw/useWheelFit';
 import { getSpinDurationMs } from '../../utils/spinDuration';
 import { estimateClockOffsetMs, computeSpinTiming } from '../../utils/spinSync';
@@ -215,6 +216,9 @@ const clearDrawOperatorSession = () => {
 };
 
 /** A list item that can be drawn now: not completed and not locked (an in-progress draw always counts). */
+/** Heartbeat of the controlling screen (server: src/server/drawLiveLock.ts, stale after 20 s). */
+const DRAW_HEARTBEAT_MS = 5000;
+
 const isDrawableItem = (item: any): boolean =>
   Boolean(item) && (Boolean(item.active_batch) || (!item.is_completed && !item.is_locked));
 
@@ -418,6 +422,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const [loadingNext, setLoadingNext] = useState<boolean>(false);
   const [showConfetti, setShowConfetti] = useState<boolean>(false);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
+  // bumped when a Resume is armed: the wheel may already be on screen (socket event) before the request ends
+  const [resumeArmed, setResumeArmed] = useState<number>(0);
 
   // Duplicate-execution / double-click mutexes
   const drawExecutionLockRef = useRef<boolean>(false);
@@ -431,7 +437,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     open: 0,
     done: true
   });
-  const lastStartRef = useRef<{ level: DrawLevel; key: string } | null>(null);
+  const lastStartRef = useRef<{ level: DrawLevel; key: string; resume?: boolean } | null>(null);
 
   // Multi-device live synchronization (controller vs follower + server-time spin catch-up)
   const socketRef = useRef<Socket | null>(null);
@@ -451,6 +457,12 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     isSpinning: boolean;
     isBatchCompleted: boolean;
   } | null>(null);
+  // The batch a live device controls on the live stage right now (null: nothing, or winners showing)
+  const liveBatchId = activeRemoteDraw && !activeRemoteDraw.isBatchCompleted ? activeRemoteDraw.batchId : null;
+  // "Resume draw": the resumed batch spins by itself as soon as its wheel is on screen
+  const resumeSpinBatchRef = useRef<string | null>(null);
+  const resumeSpinTriesRef = useRef<number>(0);
+  const handleClickDrawRef = useRef<() => void>(() => {});
   const [spinStartedAtLocalMs, setSpinStartedAtLocalMs] = useState<number | null>(null);
   const lastSpinKeyRef = useRef<string>('');
   const pendingRemoteCompletedRef = useRef<any | null>(null);
@@ -725,7 +737,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
             setSelectedScopeId(firstId);
           }
 
-          if (openPopupIfRequested) {
+          // Never open the list over a draw that is on stage (a reload restores the wheel before this answer arrives)
+          if (openPopupIfRequested && stageRef.current === 'SELECTING_LOCATION' && !isSpinningRef.current) {
             setShowLocationPopup(true);
           }
           return data;
@@ -1074,6 +1087,28 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     }
   }, [applyRemoteCompleted, playSound, stopTickAudio, updateClockOffset]);
 
+  // The live stage has no draw any more (its lock expired: DRAW_INTERRUPTED with the batch id; or there is
+  // simply nothing there: NO_LIVE_DRAW / an empty live-state). The "draw in progress" lock is dropped,
+  // and a screen that was only following that draw goes back to the list, where the scope shows
+  // "Interrupted — resume". The tab that is driving the draw itself keeps going.
+  const applyNoLiveDraw = (interruptedBatchId = '') => {
+    setActiveRemoteDraw((prev) =>
+      prev && !prev.isBatchCompleted && (!interruptedBatchId || prev.batchId === interruptedBatchId) ? null : prev
+    );
+    const following =
+      Boolean(activeBatch) &&
+      !activeBatch?.isCompleted &&
+      stageRef.current === 'WHEEL_READY' &&
+      (!interruptedBatchId || activeBatch?.batchId === interruptedBatchId);
+    if (!following) {
+      if (interruptedBatchId && stageRef.current === 'SELECTING_LOCATION') void fetchStatus(false, false, true);
+      return;
+    }
+    const own = activeBatch?.batchId === controllerBatchIdRef.current;
+    if (own && (!interruptedBatchId || isSpinningRef.current || drawExecutionLockRef.current)) return;
+    clearToLocationList(true);
+  };
+
   // Socket handlers read the latest callbacks / state from this ref, so the socket stays connected across
   // screen changes. (Reconnecting on every change re-pulled the live snapshot right after NEXT and put
   // the screen back on the winners of the batch it had just left.)
@@ -1081,6 +1116,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   syncLatestRef.current = {
     applyRemoteCompleted,
     applyRemoteLiveState,
+    applyNoLiveDraw,
     clearToLocationList,
     playSound,
     stopTickAudio,
@@ -1107,6 +1143,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
         }
         if (data?.success && data.liveState) {
           latest().applyRemoteLiveState(data.liveState);
+        } else if (data?.success) {
+          latest().applyNoLiveDraw();
         }
       })
       .catch(() => {});
@@ -1296,6 +1334,19 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       latest().clearToLocationList(true);
     });
 
+    // The controlling device of a draw is gone (no heartbeat): unlock, the draw can be resumed
+    s.on('DRAW_INTERRUPTED', (data: any) => {
+      if (data?.serverTime) updateClockOffset(data.serverTime);
+      latest().applyNoLiveDraw(data?.batchId ? String(data.batchId) : '');
+    });
+    s.on('NO_LIVE_DRAW', () => {
+      latest().applyNoLiveDraw();
+    });
+    // After a network drop: ask again what is on the live stage (the lock may have expired meanwhile)
+    s.io.on('reconnect', () => {
+      s.emit('REQUEST_LIVE_STATE');
+    });
+
     return () => {
       s.disconnect();
       socketRef.current = null;
@@ -1307,7 +1358,9 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     targetLevel: DrawLevel,
     targetKey: string,
     workflowSnapshot?: WorkflowStatus | null,
-    isRetry = false
+    isRetry = false,
+    /** Resume of an interrupted draw: spin to its saved winners as soon as the wheel is on screen */
+    resume = false
   ) => {
     const { scopeId: targetScopeId, subDraw: targetSubDraw } = parseDrawKey(targetKey);
     if (!operator || !targetScopeId) {
@@ -1324,7 +1377,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     session.open += 1;
     // This request may still change the screen: its START is not finished yet
     const stillWanted = () => startSessionRef.current === session && !session.done;
-    lastStartRef.current = { level: targetLevel, key: targetKey };
+    lastStartRef.current = { level: targetLevel, key: targetKey, resume };
     const isLatest = () => startAttemptRef.current === attempt;
     startBatchLockRef.current = true;
     setStartingBatch(true);
@@ -1446,6 +1499,9 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       }
       setShowConfetti(false);
       setShowLocationPopup(false);
+      resumeSpinBatchRef.current = resume && !isDone ? String(batchData.batch_id) : null;
+      resumeSpinTriesRef.current = 0;
+      if (resumeSpinBatchRef.current) setResumeArmed((n) => n + 1);
       setStage(isDone ? 'WINNERS_SCREEN' : 'WHEEL_READY');
     } catch (err: any) {
       // Another request of this START is still open (e.g. the slow first one): wait for it instead
@@ -1471,7 +1527,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const handleRetryStart = () => {
     const last = lastStartRef.current;
     if (!last) return;
-    void initializeScopeDraw(last.level, last.key, null, true);
+    void initializeScopeDraw(last.level, last.key, null, true, Boolean(last.resume));
   };
 
   // --- START SELECTED LOCATION / SCOPE FROM POPUP ---
@@ -1481,7 +1537,10 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       setErrorMessage('Please select a draw before pressing START.');
       return;
     }
-    await initializeScopeDraw(activeLevel, targetId);
+    // An interrupted draw (IN_PROGRESS, its controlling device gone) is resumed: the server returns the
+    // same batch with its saved winners (never a new draw), and the wheel spins to them.
+    const item = getPendingForLevel(status, activeLevel).find((it) => getIdForLevelItem(it, activeLevel) === targetId);
+    await initializeScopeDraw(activeLevel, targetId, null, false, isInterruptedItem(item, liveBatchId));
   };
 
   // --- ONE-CLICK DRAW: SPIN WHEEL & PREPARE TO DECLARE ALL ALLOCATED GIFTS ---
@@ -1553,6 +1612,49 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       setActionLoading(false);
     }
   };
+
+  handleClickDrawRef.current = handleClickDraw;
+
+  // Resume draw: once the resumed batch's wheel is on screen (this tab controls it), spin it
+  const openBatchId = activeBatch?.batchId || '';
+  const openBatchCompleted = Boolean(activeBatch?.isCompleted);
+  useEffect(() => {
+    if (!openBatchId || resumeSpinBatchRef.current !== openBatchId) return;
+    if (isSpinning || openBatchCompleted) {
+      resumeSpinBatchRef.current = null; // it is spinning (or already done): nothing left to start
+      return;
+    }
+    // wait until the wheel is ready and the start request has fully settled (DRAW ignores clicks before that)
+    if (stage !== 'WHEEL_READY' || controllerBatchId !== openBatchId || actionLoading || isFinalizingDraw) return;
+    const timer = window.setTimeout(() => {
+      if (resumeSpinBatchRef.current !== openBatchId) return;
+      resumeSpinTriesRef.current += 1;
+      if (resumeSpinTriesRef.current > 3) {
+        resumeSpinBatchRef.current = null; // the spin request keeps failing: leave the DRAW button to the operator
+        return;
+      }
+      handleClickDrawRef.current();
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [openBatchId, openBatchCompleted, stage, controllerBatchId, isSpinning, actionLoading, isFinalizingDraw, resumeArmed]);
+
+  // Heartbeat while this tab controls an unfinished draw. When it stops (crash, closed browser, lost
+  // network) the server releases the "draw in progress" lock after 20 s and the draw can be resumed.
+  const hasOperator = Boolean(operator);
+  useEffect(() => {
+    if (!hasOperator || !openBatchId || openBatchCompleted || controllerBatchId !== openBatchId || stage !== 'WHEEL_READY') return;
+    const beat = () => {
+      const token = getAuthToken();
+      fetch('/api/draw/batch/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ batchId: openBatchId })
+      }).catch(() => {});
+    };
+    beat();
+    const timer = window.setInterval(beat, DRAW_HEARTBEAT_MS);
+    return () => window.clearInterval(timer);
+  }, [hasOperator, openBatchId, openBatchCompleted, controllerBatchId, stage]);
 
   // --- WHEEL STOPPED -> DECLARE ALL REMAINING GIFTS & TRANSITION TO WINNERS SCREEN ---
   const handleSpinEnd = async () => {
@@ -1835,6 +1937,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     pendingItems.find(isDrawableItem) ||
     null;
   const selectedIsLocked = Boolean(selectedItem && !isDrawableItem(selectedItem));
+  // Started earlier, never finished, and no device controls it now: offered as "Resume draw"
+  const selectedIsInterrupted = isInterruptedItem(selectedItem, liveBatchId);
 
   const isCurrentLevelCompleted =
     (activeLevel === 'BSM' && status?.bsm.isCompleted) ||
@@ -2531,6 +2635,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                           const lockTag = locked ? ` ${lockedOptionNote(item)}` : '';
                           const prog = item.is_completed
                             ? ` — Completed (${countNoun(item.total_gifts, 'Gift', 'Gifts')})`
+                            : isInterruptedItem(item, liveBatchId)
+                              ? ' — Interrupted — resume'
                             : item.active_batch
                               ? ` [In Progress: ${item.active_batch.revealed_winners_count}/${item.active_batch.total_winners_count} Declared]`
                               : ` — ${countNoun(item.total_gifts, 'Gift', 'Gifts')}`;
@@ -2565,6 +2671,20 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                             <span className="dl-eyebrow">Total Gifts</span>
                           </div>
                         </div>
+
+                        {selectedIsInterrupted && !selectedIsLocked && (
+                          <div
+                            data-testid="selected-draw-interrupted"
+                            role="status"
+                            className="flex items-start gap-2 rounded-lg px-3 py-2 font-semibold w-full min-w-0"
+                            style={{ fontSize: 'var(--dl-fs-sm)', color: 'var(--dl-gold-200)', border: '1px solid var(--dl-line-strong)', background: 'rgba(212,175,55,0.10)' }}
+                          >
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span className="min-w-0 flex-1" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.4 }}>
+                              Interrupted &mdash; resume. This draw was started but not finished. Its winners are saved: Resume shows them (nothing is drawn again).
+                            </span>
+                          </div>
+                        )}
 
                         {selectedIsLocked && (
                           <div
@@ -2676,6 +2796,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                       onClick={startingBatch && startSlow ? handleRetryStart : handleStartSelectedDraw}
                       disabled={(startingBatch && !startSlow) || statusRefreshing || Boolean(allocationError) || Boolean(isRemoteDrawRunning)}
                       data-testid="start-selected-draw"
+                      data-resume={selectedIsInterrupted ? 'true' : undefined}
                       data-state={startingBatch ? (startSlow ? 'slow' : 'preparing') : 'ready'}
                       title={
                         isRemoteDrawRunning
@@ -2699,7 +2820,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                         <>
                           <Play className="w-6 h-6" style={{ fill: 'currentColor' }} />
                           <span className="min-w-0 text-center" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }} title={getNameForLevelItem(selectedItem, activeLevel)}>
-                            START DRAW FOR {getNameForLevelItem(selectedItem, activeLevel).toUpperCase()}
+                            {selectedIsInterrupted ? 'RESUME DRAW' : 'START DRAW'} FOR {getNameForLevelItem(selectedItem, activeLevel).toUpperCase()}
                           </span>
                         </>
                       )}

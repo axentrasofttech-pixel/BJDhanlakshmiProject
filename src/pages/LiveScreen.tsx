@@ -569,14 +569,8 @@ export default function LiveScreen() {
       setCountdown(data.time);
     });
 
-    s.on('CLEAR_LIVE_SCREEN', (data?: any) => {
-      const clearedBatchId = data?.batchId ? String(data.batchId) : '';
-      if (clearedBatchId) {
-        // Reveal finished (NEXT on the operator screen): remember it so no replay brings it back
-        acknowledgeBatch(clearedBatchId);
-        // A newer draw is already on stage: the clear is not for it
-        if (currentBatchIdRef.current && currentBatchIdRef.current !== clearedBatchId) return;
-      }
+    // Back to the idle stage (no draw on it)
+    const resetLiveStage = () => {
       lastSpinKeyRef.current = '';
       setSpinStartedAtLocalMs(null);
       setCurrentWinners([]);
@@ -594,7 +588,26 @@ export default function LiveScreen() {
       setIsBatchCompleted(false);
       pendingWinnersRef.current = null;
       stopAudio(tickAudioRef.current);
+    };
+
+    s.on('CLEAR_LIVE_SCREEN', (data?: any) => {
+      const clearedBatchId = data?.batchId ? String(data.batchId) : '';
+      if (clearedBatchId) {
+        // Reveal finished (NEXT on the operator screen): remember it so no replay brings it back
+        acknowledgeBatch(clearedBatchId);
+        // A newer draw is already on stage: the clear is not for it
+        if (currentBatchIdRef.current && currentBatchIdRef.current !== clearedBatchId) return;
+      }
+      resetLiveStage();
       refreshCampaignComplete();
+    });
+
+    // The device that controlled the draw is gone (no heartbeat): the stage goes idle. The batch is not
+    // acknowledged, so it comes back when an operator resumes it.
+    s.on('DRAW_INTERRUPTED', (data?: any) => {
+      const id = data?.batchId ? String(data.batchId) : '';
+      if (id && currentBatchIdRef.current && currentBatchIdRef.current !== id) return;
+      resetLiveStage();
     });
 
     s.on('BATCH_DRAW_REVERTED', (data) => {
