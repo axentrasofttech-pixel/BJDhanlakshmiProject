@@ -18,7 +18,8 @@ import {
   ShieldAlert,
   Loader2,
   ChevronRight,
-  ExternalLink
+  ExternalLink,
+  Lock,
 } from 'lucide-react';
 import Confetti from '../components/draw/Confetti';
 import SpinWheel, { WheelSegment } from '../components/draw/SpinWheel';
@@ -32,6 +33,7 @@ import GoldenAmbientParticles from '../components/draw/GoldenAmbientParticles';
 import PrizeVideoBackdrop from '../components/draw/PrizeVideoBackdrop';
 import PrizeVideoReveal from '../components/draw/PrizeVideoReveal';
 import ThankYouScreen from '../components/draw/ThankYouScreen';
+import DrawPasscodeScreen, { clearDrawOperatorSession, getAdminDrawToken, getDrawOperatorToken, lockDrawScreen } from '../components/draw/DrawPasscodeScreen';
 import { liveShowsThankYou, isThankYouPreview } from '../utils/thankYou';
 import { levelLabel } from '../utils/levelLabels';
 import { prizeVideoFor, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../utils/prizeVideos';
@@ -101,11 +103,15 @@ export default function LiveScreen() {
 
   // Authentication & Stage Launch States
   const [authStatus, setAuthStatus] = useState<
-    'CHECKING' | 'AUTHORIZED_ADMIN' | 'FORBIDDEN_NON_ADMIN' | 'UNAUTHENTICATED'
+    'CHECKING' | 'AUTHORIZED_ADMIN' | 'AUTHORIZED_OPERATOR' | 'UNAUTHENTICATED'
   >('CHECKING');
+  // The token of this screen: the admin's own, or the draw-key operator token (no admin login needed)
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminUser, setAdminUser] = useState<any | null>(null);
-  const [forbiddenRole, setForbiddenRole] = useState<string>('');
+  const isAuthorized = authStatus === 'AUTHORIZED_ADMIN' || authStatus === 'AUTHORIZED_OPERATOR';
+  const isOperatorRef = useRef<boolean>(false);
+  isOperatorRef.current = authStatus === 'AUTHORIZED_OPERATOR';
+  const [accessNotice, setAccessNotice] = useState<string>('');
   const [isBroadcastLaunched, setIsBroadcastLaunched] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       return (
@@ -179,19 +185,39 @@ export default function LiveScreen() {
   }, [isSpinning]);
 
   // Safe logout handler that cleans storage, socket and draw presentation state
+  // Draw-key (operator) mode ends the draw-key session only and shows the draw-key screen again;
+  // the admin mode keeps its old behaviour (admin logout -> admin login page).
   const handleLogout = useCallback((msg?: string) => {
-    sessionStorage.removeItem('live_broadcast_launched');
-    localStorage.removeItem('live_broadcast_launched');
-    clearAuthStorage('ADMIN');
     if (socketRef.current) {
       socketRef.current.disconnect();
       socketRef.current = null;
     }
     setAdminToken(null);
     setAdminUser(null);
+    if (isOperatorRef.current) {
+      clearDrawOperatorSession();
+      setAccessNotice(msg || '');
+      setAuthStatus('UNAUTHENTICATED');
+      return;
+    }
+    sessionStorage.removeItem('live_broadcast_launched');
+    localStorage.removeItem('live_broadcast_launched');
+    clearAuthStorage('ADMIN');
     setAuthStatus('UNAUTHENTICATED');
     navigate('/admin-login');
   }, [navigate]);
+
+  // "Lock" (draw-key mode): ends this tab's draw-key session; the draw key is needed again
+  const handleLock = () => {
+    lockDrawScreen();
+    if (socketRef.current) {
+      socketRef.current.disconnect();
+      socketRef.current = null;
+    }
+    setAdminToken(null);
+    setAccessNotice('');
+    setAuthStatus('UNAUTHENTICATED');
+  };
 
   // Fullscreen Handler
   const toggleFullscreen = () => {
@@ -250,7 +276,7 @@ export default function LiveScreen() {
   const liveWheelStageRef = useRef<HTMLDivElement | null>(null);
   const liveWheelContentRef = useRef<HTMLDivElement | null>(null);
   const { size: wheelSize } = useWheelFit(liveWheelStageRef, liveWheelContentRef, {
-    active: authStatus !== 'CHECKING' && authStatus !== 'UNAUTHENTICATED' && authStatus !== 'FORBIDDEN_NON_ADMIN' && isBroadcastLaunched,
+    active: isAuthorized && isBroadcastLaunched,
     initial: 460,
     max: 760,
   });
@@ -258,7 +284,7 @@ export default function LiveScreen() {
   const liveInfoBoxRef = useRef<HTMLDivElement | null>(null);
   const liveInfoRef = useRef<HTMLDivElement | null>(null);
   const liveInfoScale = useFitScale(liveInfoBoxRef, liveInfoRef, {
-    active: authStatus !== 'CHECKING' && authStatus !== 'UNAUTHENTICATED' && authStatus !== 'FORBIDDEN_NON_ADMIN' && isBroadcastLaunched,
+    active: isAuthorized && isBroadcastLaunched,
   });
 
   const playAudio = useCallback((audio: HTMLAudioElement | null, loop = false) => {
@@ -417,39 +443,28 @@ export default function LiveScreen() {
   // Check active admin session on mount
   useEffect(() => {
     try {
-      // 1. Check Admin Session
-      const adminSession = getActiveSession('ADMIN');
-      if (adminSession.token && !adminSession.isExpired) {
-        const payload = parseJwtPayload(adminSession.token);
-        if ((payload?.role || '').toLowerCase() === 'admin') {
-          setAdminToken(adminSession.token);
-          setAdminUser(adminSession.user || { name: 'Admin' });
-          setAuthStatus('AUTHORIZED_ADMIN');
-          setIsBroadcastLaunched(true);
-          sessionStorage.setItem('live_broadcast_launched', 'true');
-          localStorage.setItem('live_broadcast_launched', 'true');
-          return;
-        }
-      }
-
-      // 2. Check Non-Admin Session (Hierarchy Operator or Retailer)
-      const hierarchySession = getActiveSession('OPERATOR');
-      if (hierarchySession.token && !hierarchySession.isExpired) {
-        const payload = parseJwtPayload(hierarchySession.token);
-        setForbiddenRole(payload?.role || hierarchySession.role || 'Hierarchy Operator');
-        setAuthStatus('FORBIDDEN_NON_ADMIN');
+      // 1. A logged-in admin (skips the draw key unless this tab was locked)
+      const adminJwt = getAdminDrawToken();
+      if (adminJwt) {
+        setAdminToken(adminJwt);
+        setAdminUser(getActiveSession('ADMIN').user || { name: 'Admin' });
+        setAuthStatus('AUTHORIZED_ADMIN');
+        setIsBroadcastLaunched(true);
+        sessionStorage.setItem('live_broadcast_launched', 'true');
+        localStorage.setItem('live_broadcast_launched', 'true');
         return;
       }
 
-      const retailerSession = getActiveSession('RETAILER');
-      if (retailerSession.token && !retailerSession.isExpired) {
-        const payload = parseJwtPayload(retailerSession.token);
-        setForbiddenRole(payload?.role || retailerSession.role || 'Retailer');
-        setAuthStatus('FORBIDDEN_NON_ADMIN');
+      // 2. The draw-key session of this tab (DRAW_OPERATOR_PASSCODE, 12 h, sessionStorage)
+      const opToken = getDrawOperatorToken();
+      if (opToken) {
+        setAdminToken(opToken);
+        setAuthStatus('AUTHORIZED_OPERATOR');
+        setIsBroadcastLaunched(true);
         return;
       }
 
-      // 3. Completely Unauthenticated -> redirect to /admin-login
+      // 3. Anyone else: the draw-key screen (no admin login needed)
       setAuthStatus('UNAUTHENTICATED');
     } catch {
       setAuthStatus('UNAUTHENTICATED');
@@ -458,7 +473,7 @@ export default function LiveScreen() {
 
   // Periodic token expiration monitor
   useEffect(() => {
-    if (authStatus !== 'AUTHORIZED_ADMIN' || !adminToken) return;
+    if (!isAuthorized || !adminToken) return;
 
     const interval = setInterval(() => {
       if (isJwtExpired(adminToken)) {
@@ -478,7 +493,7 @@ export default function LiveScreen() {
 
   // Authenticated Socket.IO Lifecycle & Event Synchronizers
   useEffect(() => {
-    if (authStatus !== 'AUTHORIZED_ADMIN' || !adminToken || !isBroadcastLaunched) {
+    if (!isAuthorized || !adminToken || !isBroadcastLaunched) {
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
@@ -924,36 +939,17 @@ export default function LiveScreen() {
   }
 
   if (authStatus === 'UNAUTHENTICATED') {
-    navigate('/admin-login');
-    return null;
-  }
-
-  if (authStatus === 'FORBIDDEN_NON_ADMIN') {
     return (
-      <div className="relative min-h-screen w-full flex items-center justify-center overflow-hidden bg-gradient-to-b from-[#0e0204] via-[#070002] to-[#020001] text-white select-none">
-        <GoldenAmbientParticles count={25} />
-        <div className="relative z-10 w-full max-w-md mx-4 p-8 sm:p-10 rounded-3xl bg-[#0b0c10]/95 backdrop-blur-2xl border border-red-500/50 shadow-[0_0_50px_rgba(239,68,68,0.2)] flex flex-col items-center text-center">
-          <div className="w-16 h-16 rounded-full border border-red-500/60 bg-red-950/50 flex items-center justify-center mb-6 shadow-[0_0_20px_rgba(239,68,68,0.3)]">
-            <ShieldAlert className="w-8 h-8 text-red-400" />
-          </div>
-          <span className="text-[10px] font-black tracking-[0.25em] uppercase text-red-400 mb-2">
-            Access Restricted
-          </span>
-          <h2 className="text-xl sm:text-2xl font-black text-white mb-3">
-            Admin Authentication Required
-          </h2>
-          <p className="text-xs text-[#FAF0D7]/70 leading-relaxed mb-6">
-            The Live Stage Presentation is protected. Current session is signed in as{' '}
-            <span className="text-red-300 font-bold uppercase">{forbiddenRole}</span>, which lacks broadcast authorization.
-          </p>
-          <button
-            onClick={() => handleLogout()}
-            className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-500 hover:to-rose-600 text-white font-black text-xs tracking-wider uppercase transition shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <span>Sign Out & Switch to Admin</span>
-          </button>
-        </div>
-      </div>
+      <DrawPasscodeScreen
+        subtitle="Live Stage · Operator Access"
+        notice={accessNotice}
+        onVerified={(_op, token) => {
+          setAccessNotice('');
+          setAdminToken(token);
+          setAuthStatus('AUTHORIZED_OPERATOR');
+          setIsBroadcastLaunched(true);
+        }}
+      />
     );
   }
 
@@ -1172,6 +1168,20 @@ export default function LiveScreen() {
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
+
+          {/* Lock (draw-key mode): ends this tab's draw-key session */}
+          {authStatus === 'AUTHORIZED_OPERATOR' && (
+            <button
+              type="button"
+              onClick={handleLock}
+              data-testid="live-lock-button"
+              className="p-2 rounded-xl bg-black/40 hover:bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F5D77F] transition shadow-md flex items-center justify-center cursor-pointer"
+              title="Lock screen"
+              aria-label="Lock screen"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+          )}
 
           {/* Test Compliance: Navigation to Previous Draws */}
           <span className="hidden">Previous Draws</span>

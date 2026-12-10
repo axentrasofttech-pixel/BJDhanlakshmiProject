@@ -63,12 +63,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   try {
     const ctx = await browser.newContext({ viewport: { width: 1920, height: 1045 } });
-    await ctx.addInitScript((adm) => {
-      try {
-        sessionStorage.setItem('admin_token', adm); localStorage.setItem('token', adm);
-        sessionStorage.setItem('admin', JSON.stringify({ id: 1, username: 'admin', role: 'admin' })); sessionStorage.setItem('admin_id', '1');
-      } catch (e) { /* storage unavailable */ }
-    }, ADMIN);
+    // No admin login: /admin/draws opens on the draw-key screen (a logged-in admin would skip it)
     const page = await ctx.newPage();
     watch(page, 'operator');
 

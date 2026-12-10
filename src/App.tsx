@@ -30,6 +30,24 @@ import HierarchyWinnersPage from './pages/hierarchy/HierarchyWinnersPage';
 import HierarchyScopedReportsPage from './pages/hierarchy/HierarchyScopedReportsPage';
 import HierarchyProfilePage from './pages/hierarchy/HierarchyProfilePage';
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import HierarchicalDrawWorkflow from './pages/admin/HierarchicalDrawWorkflow';
+import { getAdminSessionJwt } from './components/draw/DrawPasscodeScreen';
+
+/**
+ * /admin/draws needs NO admin login: access is controlled by the draw key (DRAW_OPERATOR_PASSCODE).
+ * A logged-in admin gets the admin draw dashboard as before (draw key skipped); anyone else gets only
+ * the draw screen behind the draw-key screen (no admin pages, menus or admin API calls).
+ */
+function DrawsEntry() {
+  if (getAdminSessionJwt()) {
+    return (
+      <ProtectedRoute role="ADMIN">
+        <AdminDrawsDashboard />
+      </ProtectedRoute>
+    );
+  }
+  return <HierarchicalDrawWorkflow />;
+}
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -112,14 +130,7 @@ function AppContent() {
           />
 
           {/* Dedicated Full-Screen Admin Lucky Draw Screen (No Sidebar) */}
-          <Route
-            path="/admin/draws"
-            element={
-              <ProtectedRoute role="ADMIN">
-                <AdminDrawsDashboard />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/admin/draws" element={<DrawsEntry />} />
 
           {/* Protected System Admin Portal */}
           <Route

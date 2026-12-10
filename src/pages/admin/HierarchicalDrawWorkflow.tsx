@@ -37,7 +37,8 @@ import { operatorShowsThankYou, isThankYouPreview } from '../../utils/thankYou';
 import { firstVideoWinner, prizeVideoFor, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../../utils/prizeVideos';
 import { sortByPrizeDisplay, sortWinnersForDisplay } from '../../utils/prizeDisplayOrder';
 import { levelLabel, levelPluralLabel } from '../../utils/levelLabels';
-import { isJwtExpired, DRAW_OPERATOR_SESSION_KEYS } from '../../utils/authSession';
+import { isJwtExpired } from '../../utils/authSession';
+import DrawPasscodeScreen, { clearDrawOperatorSession, getAdminDrawToken, lockDrawScreen } from '../../components/draw/DrawPasscodeScreen';
 import { countNoun } from '../../utils/plural';
 
 export type DrawLevel = 'BSM' | 'ASM' | 'RSM' | 'ZSM';
@@ -186,8 +187,8 @@ const DEFAULT_SEGMENTS: WheelSegment[] = [
   { id: '8', couponId: 'DM-08', customerName: 'Dhanlakshmi', color: '#be185d' },
 ];
 
-const getAdminSessionToken = (): string =>
-  sessionStorage.getItem('admin_token') || localStorage.getItem('admin_token') || localStorage.getItem('token') || '';
+// A logged-in admin's token (role admin, unexpired) unless this tab was locked: '' otherwise.
+const getAdminSessionToken = (): string => getAdminDrawToken();
 
 /**
  * Token for the draw API calls. A logged-in admin's own (unexpired) token always wins: every draw
@@ -211,8 +212,16 @@ const hasUsableDrawSession = (): boolean => {
   return Boolean(op) && !isJwtExpired(op);
 };
 
-const clearDrawOperatorSession = () => {
-  for (const k of DRAW_OPERATOR_SESSION_KEYS) sessionStorage.removeItem(k);
+/** The logged-in admin skips the draw key: the screen runs with the admin's own token. */
+const ADMIN_DRAW_OPERATOR: WorkflowOperator = {
+  id: 0,
+  role: 'ADMIN',
+  name: 'Admin',
+  fullName: 'Admin',
+  phone: '',
+  zsmId: null,
+  allowedLevels: ['BSM', 'ASM', 'RSM', 'ZSM'],
+  assignedLocationIds: [],
 };
 
 /** A list item that can be drawn now: not completed and not locked (an in-progress draw always counts). */
@@ -357,7 +366,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     try {
       const saved = sessionStorage.getItem('draw_access_verified');
       const savedOp = sessionStorage.getItem('workflow_operator');
-      if (saved !== 'true' || !savedOp) return null;
+      if (saved !== 'true' || !savedOp) return getAdminSessionToken() ? ADMIN_DRAW_OPERATOR : null;
       // An old draw-key session whose token has expired is dropped: ask for the draw key again
       if (!hasUsableDrawSession()) {
         clearDrawOperatorSession();
@@ -369,9 +378,22 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     }
   });
 
-  const [keyInput, setKeyInput] = useState<string>('');
-  const [authError, setAuthError] = useState<string>('');
-  const [authLoading, setAuthLoading] = useState<boolean>(false);
+
+  // Shown on the draw-key screen after the draw-key session ended (expired token)
+  const [accessNotice, setAccessNotice] = useState<string>('');
+
+  // The draw-key session lasts 12 h (token expiry): once it has expired the screen asks for the key again
+  useEffect(() => {
+    if (!operator || operator.role !== 'draw_operator') return;
+    const id = window.setInterval(() => {
+      if (!hasUsableDrawSession()) {
+        clearDrawOperatorSession();
+        setAccessNotice('Draw access has expired. Please enter the draw key again.');
+        setOperator(null);
+      }
+    }, 30000);
+    return () => window.clearInterval(id);
+  }, [operator]);
 
   // --- SEQUENTIAL WORKFLOW DATA ---
   const [activeLevel, setActiveLevel] = useState<DrawLevel>('BSM');
@@ -704,7 +726,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
           if (isLatest()) {
             clearDrawOperatorSession();
             setOperator(null);
-            setAuthError('Draw access has expired. Please enter the draw key again.');
+            setAccessNotice('Draw access has expired. Please enter the draw key again.');
           }
           return null;
         }
@@ -823,48 +845,17 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     return `Missing/insufficient ${levelLabel('ZSM')} prize allocation for ${list}. Import approved allocations before starting.`;
   }, [popupPrizesPreview]);
 
-  // --- HANDLE SIMPLE KEY ACCESS (START123 ONLY) ---
-  const handleEnterDraw = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    const trimmed = keyInput.trim();
-    if (!trimmed) {
-      setAuthError('Please enter the draw access key.');
-      return;
-    }
-
-    setAuthLoading(true);
-    try {
-      const res = await fetch('/api/draw/workflow/authenticate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: trimmed })
-      });
-      const data = await res.json();
-
-      if (!res.ok || !data.success || !data.operator) {
-        setAuthError(data.message || 'Invalid draw key. Please enter the authorized passcode.');
-        return;
-      }
-
-      sessionStorage.setItem('draw_access_verified', 'true');
-      sessionStorage.setItem('workflow_operator', JSON.stringify(data.operator));
-      if (data.token) {
-        sessionStorage.setItem('draw_operator_token', data.token);
-      }
-      setKeyInput('');
-      setStage('SELECTING_LOCATION');
-      setShowLocationPopup(false);
-      setOperator(data.operator);
-    } catch (err: any) {
-      setAuthError(err.message || 'Unable to verify draw key.');
-    } finally {
-      setAuthLoading(false);
-    }
+  // Draw key accepted (DrawPasscodeScreen stored the 12 h operator token in sessionStorage)
+  const handleDrawKeyVerified = (op: WorkflowOperator) => {
+    setAccessNotice('');
+    setStage('SELECTING_LOCATION');
+    setShowLocationPopup(false);
+    setOperator(op);
   };
 
+  // "Lock": ends the draw-key session of this tab; the draw key is needed again (also for an admin).
   const handleExitDraw = () => {
-    clearDrawOperatorSession();
+    lockDrawScreen();
     setControllerOwner(null);
     setActiveRemoteDraw(null);
     setSpinStartedAtLocalMs(null);
@@ -1802,13 +1793,17 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   };
 
   // --- THANK YOU: every draw of the campaign is completed (or the admin preview ?preview=thankyou) ---
-  const previewThankYou = typeof window !== 'undefined' && isThankYouPreview(window.location.search);
+  // Admin only: without an admin login /admin/draws?preview=thankyou is just the draw-key screen
+  const previewThankYou = typeof window !== 'undefined' && isThankYouPreview(window.location.search) && Boolean(getAdminSessionToken());
   const thankYouActions = (
     <>
-      <a href="/admin/winners" className="dl-thankyou-link" data-testid="thank-you-view-winners">
-        <Trophy className="w-4 h-4" />
-        <span>View winners</span>
-      </a>
+      {/* Admin pages only for a logged-in admin: never in draw-key (operator) mode */}
+      {getAdminSessionToken() && (
+        <a href="/admin/winners" className="dl-thankyou-link" data-testid="thank-you-view-winners">
+          <Trophy className="w-4 h-4" />
+          <span>View winners</span>
+        </a>
+      )}
       <button
         type="button"
         onClick={handleSoundIcon}
@@ -1861,61 +1856,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
 
   // --- RENDER 1: SIMPLE ACCESS SCREEN ONLY (START123) ---
   if (!operator) {
-    return (
-      <div className="dl-stage dl-stage-bg w-full h-[100dvh] overflow-hidden text-white flex items-center justify-center p-3 sm:p-4" data-level="ASM">
-        <div className="dl-modal dl-modal-fit dl-enter w-full max-w-lg p-8 sm:p-10">
-          <div className="text-center mb-8">
-            <div className="dl-medallion w-20 h-20 mx-auto mb-5">
-              <Trophy className="w-10 h-10" />
-            </div>
-            <span className="dl-eyebrow block mb-2">Lucky Draw &middot; Operator Access</span>
-            <h1 className="dl-display dl-gold-text" style={{ fontSize: 'var(--dl-fs-lg)', letterSpacing: '0.04em' }}>
-              DHANLAKSHMI MAHAEVENTS
-            </h1>
-          </div>
-
-          <form onSubmit={handleEnterDraw} className="space-y-4">
-            <div>
-              <input
-                type="password"
-                value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
-                placeholder="Enter draw key"
-                className="dl-select text-center tracking-[0.3em] placeholder:tracking-normal placeholder:text-[var(--dl-text-lo)]"
-                style={{ fontFamily: 'var(--dl-font-mono)', fontSize: 'var(--dl-fs-md)', cursor: 'text', padding: '16px' }}
-                autoFocus
-              />
-            </div>
-
-            {authError && (
-              <div
-                className="dl-alert items-center"
-                style={{ color: 'var(--dl-danger)', background: 'var(--dl-danger-soft)', border: '1px solid rgba(243,145,145,0.4)' }}
-              >
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{authError}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="dl-btn-gold w-full py-4 px-6 cursor-pointer flex items-center justify-center gap-2"
-              style={{ fontSize: 'var(--dl-fs-sm)' }}
-            >
-              {authLoading ? (
-                <>
-                  <RotateCw className="w-4 h-4 animate-spin" />
-                  <span>VERIFYING...</span>
-                </>
-              ) : (
-                <span>ENTER DRAW</span>
-              )}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
+    return <DrawPasscodeScreen onVerified={handleDrawKeyVerified} notice={accessNotice} />;
   }
 
   // Pending & dropdown items for active level (BSM shows all eligible locations including completed)
@@ -2409,6 +2350,17 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
 
       {showLocationPopup && !showThankYou && (
         <div className="fixed inset-0 z-50 bg-[rgba(4,6,12,0.84)] backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          {/* Lock stays reachable while the list popup covers the top bar */}
+          <button
+            type="button"
+            onClick={handleExitDraw}
+            data-testid="popup-lock-button"
+            className="dl-icon-btn absolute right-3 top-3 sm:right-5 sm:top-5 cursor-pointer"
+            title="Lock Draw Screen"
+            aria-label="Lock Draw Screen"
+          >
+            <LogOut className="w-5 h-5" />
+          </button>
           <div className="dl-modal dl-modal-fit dl-enter w-full max-w-2xl p-6 sm:p-8">
 
             {/* Close button only when switching from an already-loaded active batch */}

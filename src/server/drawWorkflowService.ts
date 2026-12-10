@@ -130,7 +130,7 @@ export async function authenticateWorkflowOperator(
       scope: 'draw_operator'
     },
     JWT_SECRET,
-    { expiresIn: '4h' }
+    { expiresIn: '12h' } // one event day; the browser keeps it in sessionStorage only
   );
 
   return { success: true, token, operator };

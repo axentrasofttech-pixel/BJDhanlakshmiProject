@@ -49,7 +49,7 @@ check(/<div className="dl-action-bar dl-topbar">\{drawButtonBlock\}<\/div>/.test
 check(/<div className="dl-action-bar dl-topbar">\s*<button\s+id="winners-next-button"/.test(wf), 'NEXT lives in the bottom action bar');
 check(!/<h2 className="dl-display dl-gold-text mt-1\.5 truncate max-w-\[80vw\]"/.test(wf), 'location name not repeated as a big title above the wheel');
 check(/dl-stage dl-screen-grid w-full overflow-hidden/.test(live) && /dl-screen-content min-h-0 relative z-20/.test(live), 'live screen uses the same grid');
-check(/dl-modal dl-modal-fit dl-enter w-full max-w-lg/.test(wf), 'passcode box fits the screen height');
+check(/dl-modal dl-modal-fit dl-enter w-full max-w-lg/.test(read('src/components/draw/DrawPasscodeScreen.tsx')), 'passcode box fits the screen height');
 check(/fitWheelLabel\(\{/.test(wheel) && /pickVisibleSegments\(allSegments, rawWinningIndex\)/.test(wheel), 'wheel labels auto-fit; at most 16 segments, same winner');
 check(/pointerW = Math\.round\(Math\.min\(60, Math\.max\(30, size \* 0\.092\)\)\)/.test(wheel) && /width=\{pointerW\}/.test(wheel),
   'pointer scales with the wheel');

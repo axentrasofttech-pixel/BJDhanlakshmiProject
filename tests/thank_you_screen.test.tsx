@@ -117,7 +117,10 @@ function partD() {
   const comp = read('src/components/draw/ThankYouScreen.tsx');
   check(/new Audio\('\/cheer\.mp3'\)/.test(comp) && /a\.loop = false/.test(comp) && /playedRef/.test(comp), 'sound: cheer.mp3 once, never looping');
   const app = read('src/App.tsx');
-  check(/path="\/admin\/draws"[\s\S]{0,120}ProtectedRoute role="ADMIN"/.test(app), 'preview route /admin/draws is admin-only');
+  const wfSrc = read('src/pages/admin/HierarchicalDrawWorkflow.tsx');
+  check(/<Route path="\/admin\/draws" element=\{<DrawsEntry \/>\} \/>/.test(app) &&
+    /previewThankYou = typeof window !== 'undefined' && isThankYouPreview\(window\.location\.search\) && Boolean\(getAdminSessionToken\(\)\)/.test(wfSrc),
+    'preview ?preview=thankyou on /admin/draws is admin-only (others get the draw-key screen)');
 }
 
 async function partE() {
