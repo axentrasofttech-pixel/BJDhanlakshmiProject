@@ -2362,6 +2362,38 @@ export async function assembleDrawScopes(
 /**
  * Previews the proposed gift allocation and participant eligibility before starting a draw.
  */
+/**
+ * Units of each prize held by this scope's interrupted (IN_PROGRESS) batch. They were already added to
+ * drawn_quantity when the batch was created, so a resume must add them back before any stock check:
+ * a resume only reveals the saved winners and never touches stock again.
+ */
+async function loadInProgressBatchPrizeUnits(
+  pool: Pool,
+  drawLevel: DrawLevel,
+  zsmId: number | null,
+  scopeId: number,
+  subDraw: string
+): Promise<{ batchId: string | null; units: Map<number, number> }> {
+  const units = new Map<number, number>();
+  const subFilter = subDrawWhere(await hasSubDrawColumn(pool), drawLevel, subDraw, 'b.');
+  const zsmSql = zsmId ? ' AND b.zsm_id = ?' : '';
+  const [rows]: any = await pool.query(
+    `SELECT b.batch_id, w.prize_id, COUNT(w.id) AS units
+     FROM draw_batches b
+     LEFT JOIN winners w ON w.batch_id = b.batch_id
+     WHERE b.draw_level = ? AND b.scope_id = ? AND b.status = 'IN_PROGRESS'${zsmSql}${subFilter.sql}
+     GROUP BY b.batch_id, w.prize_id
+     ORDER BY b.batch_id`,
+    [drawLevel, scopeId, ...(zsmId ? [zsmId] : []), ...subFilter.params]
+  );
+  const batchId = rows?.[0]?.batch_id ? String(rows[0].batch_id) : null;
+  for (const r of rows || []) {
+    if (String(r.batch_id) !== batchId || r.prize_id == null) continue;
+    units.set(Number(r.prize_id), Number(r.units || 0));
+  }
+  return { batchId, units };
+}
+
 export async function previewDrawScope(
   pool: Pool,
   drawLevel: DrawLevel,
@@ -2528,6 +2560,8 @@ export async function previewDrawScope(
     );
     const zsmInvMap = new Map<number, any>();
     for (const zi of (zsmRows || [])) zsmInvMap.set(zi.prize_id, zi);
+    // An interrupted batch of this scope already holds its units (counted in drawn_quantity): not a shortage
+    const resumeHeld = (await loadInProgressBatchPrizeUnits(pool, drawLevel, zsmId, scopeId, subDraw)).units;
 
     for (const g of giftBreakdown) {
       const zsmRow = zsmInvMap.get(g.prize_id);
@@ -2547,7 +2581,7 @@ export async function previewDrawScope(
         continue;
       }
 
-      const remaining = Math.max(0, Number(zsmRow.remaining_quantity || 0));
+      const remaining = Math.max(0, Number(zsmRow.remaining_quantity || 0)) + (resumeHeld.get(Number(g.prize_id)) || 0);
       const shortage = remaining < g.quantity;
       if (shortage) hasInventoryShortage = true;
       inventoryStatus.push({
@@ -4231,6 +4265,35 @@ async function countScopeForPrizes(
 }
 
 export async function getScopePrizes(
+  pool: Pool,
+  drawLevel: DrawLevel,
+  zsmId: number,
+  scopeId: number | null = null,
+  subDrawRaw: string | null = null
+): Promise<any> {
+  const result = await getScopePrizesBase(pool, drawLevel, zsmId, scopeId, subDrawRaw);
+  if (!scopeId || !Array.isArray(result?.prizes) || result.prizes.length === 0) return result;
+  // Resume of an interrupted batch: its own units are back in the stock shown (never counted twice)
+  const held = await loadInProgressBatchPrizeUnits(
+    pool, drawLevel, drawLevel === 'BSM' ? null : zsmId, Number(scopeId), normalizeSubDraw(drawLevel, subDrawRaw)
+  );
+  if (!held.batchId) return result;
+  return {
+    ...result,
+    resume_batch_id: held.batchId,
+    prizes: result.prizes.map((p: any) => {
+      const back = held.units.get(Number(p.prize_id ?? p.id)) || 0;
+      if (!back) return p;
+      return {
+        ...p,
+        available_quantity: Number(p.available_quantity || 0) + back,
+        remaining_quantity: Number(p.remaining_quantity || 0) + back
+      };
+    })
+  };
+}
+
+async function getScopePrizesBase(
   pool: Pool,
   drawLevel: DrawLevel,
   zsmId: number,

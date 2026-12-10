@@ -1943,6 +1943,10 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const selectedIsLocked = Boolean(selectedItem && !isDrawableItem(selectedItem));
   // Started earlier, never finished, and no device controls it now: offered as "Resume draw"
   const selectedIsInterrupted = isInterruptedItem(selectedItem, liveBatchId);
+  // The selected scope already has its batch (IN_PROGRESS): START resumes it and only reveals the saved
+  // winners. Its prizes were taken from stock when it was created, so no stock/allocation check applies.
+  const selectedIsResume = selectedIsInterrupted || Boolean(selectedItem?.active_batch && !selectedItem?.is_completed);
+  const newDrawAllocationError = selectedIsResume ? '' : allocationError;
 
   const isCurrentLevelCompleted =
     (activeLevel === 'BSM' && status?.bsm.isCompleted) ||
@@ -1973,7 +1977,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
           ? 'Refreshing the list…'
           : prizesLoading
             ? 'Loading gifts…'
-            : allocationError
+            : newDrawAllocationError
               ? 'Prize allocation missing (see above).'
               : '';
 
@@ -2787,7 +2791,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                               {sortByPrizeDisplay(popupPrizesPreview, (p: any) => ({ name: p.name, id: p.prize_id ?? p.id })).slice(0, 8).map((p: any, i: number) => {
                                 const rem = Number(p.remaining_quantity ?? p.available_quantity ?? 0);
                                 const needQty = Number(p.quantity || 1);
-                                const isShort = Boolean(p.missing_allocation) || rem < needQty;
+                                const isShort = !selectedIsResume && (Boolean(p.missing_allocation) || rem < needQty);
                                 return (
                                   <span
                                     key={i}
@@ -2819,10 +2823,10 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                                 </span>
                               )}
                             </div>
-                            {allocationError && (
+                            {newDrawAllocationError && (
                               <div className="p-3 flex items-start gap-2.5" style={{ fontSize: 'var(--dl-fs-xs)', borderRadius: 'var(--dl-radius-md)', background: 'var(--dl-danger-soft)', border: '1px solid rgba(243,145,145,0.45)', color: 'var(--dl-danger)' }}>
                                 <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                                <span>{allocationError}</span>
+                                <span>{newDrawAllocationError}</span>
                               </div>
                             )}
                           </div>
