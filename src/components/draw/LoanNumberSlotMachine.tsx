@@ -112,6 +112,12 @@ export interface LoanNumberSlotMachineProps {
    * Optional custom label for empty/no-winner state.
    */
   emptyMessage?: string;
+
+  /**
+   * Slim strip: only the one-row reel window (44px high, no cabinet header / footer), used under the
+   * countdown pill of the broadcast wheel screens.
+   */
+  strip?: boolean;
 }
 
 /**
@@ -178,7 +184,8 @@ export default function LoanNumberSlotMachine({
   className = '',
   emptyMessage = 'NO ELIGIBLE LOAN NUMBER',
   variant = 'default',
-  showFullLoanNumbers = false
+  showFullLoanNumbers = false,
+  strip = false
 }: LoanNumberSlotMachineProps) {
   // Loan numbers are shown MASKED (last 4 hidden; masking twice is a no-op), except in the Thar draw:
   // the caller opts in AND the wheel arrived with full loan numbers (server: revealTharLoans, Thar only),
@@ -309,6 +316,45 @@ export default function LoanNumberSlotMachine({
   const isLandedFinal = internalLanded || propHasLanded;
 
   const isBroadcast = variant === 'broadcast';
+
+  if (strip) {
+    return (
+      <div
+        role="region"
+        aria-label="Loan Number Slot Machine Display"
+        data-testid="loan-number-strip"
+        className={`w-full select-none ${className}`}
+      >
+        <div
+          id="loan-number-slot-window"
+          data-testid="loan-number-slot-window"
+          className="relative w-full h-11 overflow-hidden rounded-full border border-[#D4AF37]/45 bg-gradient-to-b from-[#04060c] via-[#0b1222] to-[#04060c] shadow-[inset_0_4px_10px_rgba(0,0,0,0.9),inset_0_-4px_10px_rgba(0,0,0,0.9),0_8px_22px_rgba(0,0,0,0.5)]"
+        >
+          <div className="absolute top-0 inset-x-0 h-2.5 bg-gradient-to-b from-black/90 to-transparent pointer-events-none z-20" />
+          <div className="absolute bottom-0 inset-x-0 h-2.5 bg-gradient-to-t from-black/90 to-transparent pointer-events-none z-20" />
+          {!isEmpty && (
+            <div id="loan-number-reel-strip" data-testid="loan-number-reel-strip" style={reelStyle} className="flex flex-col w-full">
+              {reelItems.map((loanNum, idx) => {
+                const isHighlighted = isLandedFinal && idx === reelItems.length - 1;
+                return (
+                  <div key={`reel-item-${idx}-${loanNum}`} className="h-11 flex items-center justify-center shrink-0 px-5 text-center">
+                    <span
+                      className={`truncate max-w-full font-mono font-black tracking-widest ${
+                        isHighlighted ? 'text-[#FFFDD0] drop-shadow-[0_0_12px_rgba(245,215,127,0.9)]' : 'text-[#F5D77F]'
+                      }`}
+                      style={{ fontSize: 20 }}
+                    >
+                      {idx === 0 ? '' : loanNum}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

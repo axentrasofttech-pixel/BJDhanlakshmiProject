@@ -549,9 +549,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const wheelStageElRef = useRef<HTMLElement | null>(null);
   const wheelContentElRef = useRef<HTMLDivElement | null>(null);
   const wheelScreenActive = stage === 'WHEEL_READY' && Boolean(activeBatch) && !activeBatch?.isCompleted;
-  const { size: wheelSize, layout: wheelLayout } = useWheelFit(wheelStageElRef, wheelContentElRef, {
+  const { size: wheelSize } = useWheelFit(wheelStageElRef, wheelContentElRef, {
     active: wheelScreenActive,
-    allowSide: true,
     initial: 480,
   });
 
@@ -2306,7 +2305,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
         >
           <div
             ref={wheelContentElRef}
-            className={`flex flex-col items-center justify-center w-full ${wheelLayout === 'side' ? 'max-w-[1600px]' : 'max-w-4xl'}`}
+            className="flex flex-col items-center justify-center w-full max-w-4xl"
           >
             {isFollowerBatch && (
               <div
@@ -2345,7 +2344,6 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
               spinDurationMs={getSpinDurationMs(activeScope?.drawLevel || activeLevel)}
               spinStartedAtLocalMs={spinStartedAtLocalMs}
               variant="broadcast"
-              layout={wheelLayout}
               showSlotMachine={isTharPrize}
               showFullLoanNumbers={isTharPrize}
               winningLoanNumber={

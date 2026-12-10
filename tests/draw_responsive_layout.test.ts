@@ -36,9 +36,11 @@ check(!/reservedVertical/.test(wf) && !/setWheelSize/.test(wf), 'operator: no wi
 check(/useWheelFit\(liveWheelStageRef, liveWheelContentRef/.test(live), 'live wheel sized by useWheelFit from its column');
 check(!/maxWheelFromH/.test(live) && !/setWheelSize/.test(live), 'live: no window-constant wheel sizing left');
 check(/content\.offsetHeight - wheelH/.test(fit) && /W - ringPx \* 2/.test(fit), 'fit = stage height minus the non-wheel height, within the width');
-check(/data-wheel-box/.test(wheel) && /data-wheel-side/.test(wheel), 'SpinWheel marks the wheel box and the side column');
-check(/layout\?: 'stack' \| 'side'/.test(wheel) && /layout=\{wheelLayout\}/.test(wf),
-  'short wide screens: countdown / slot machine beside the wheel');
+check(/data-wheel-box/.test(wheel) && /data-wheel-under/.test(wheel), 'SpinWheel marks the wheel box and the block under it');
+check(!/data-wheel-side/.test(wheel) && !/'side'/.test(wheel) && !/'side'/.test(fit) && !/allowSide|wheelLayout/.test(wf),
+  'ONE layout: wheel centred, countdown under it (no side layout anywhere)');
+check(/LOAN_STRIP_HEIGHT/.test(wheel) && /showLoanStrip = showSlotMachine && hasLoanData && internalSpinning/.test(wheel),
+  'loan-number strip under the pill only while spinning, with its space always reserved');
 
 console.log('1b. full-viewport grid: header / content / action bar');
 check(/dl-stage dl-stage-bg dl-screen-grid fixed inset-0/.test(wf), 'operator draw screen is the full-viewport grid');

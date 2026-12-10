@@ -48,7 +48,7 @@ console.log('--- 1. Legacy wheel stage (AdminDrawsDashboard) ---');
   assert(dash.slice(stageStart - 300, stageStart).includes('dl-screen-grid fixed inset-0'), 'legacy wheel stage is a full-viewport grid');
   assert(stage.includes('<header className="dl-topbar') && stage.includes('className="dl-action-bar dl-topbar"'), 'header + bottom action bar');
   assert((stage.match(/^\s*\{activeBatch\.scope_name\}\s*$/gm) || []).length === 1, 'scope name rendered once as text (header)');
-  assert(stage.includes('size={legacyWheelSize}') && stage.includes('layout={legacyWheelLayout}'), 'wheel sized to the measured space');
+  assert(stage.includes('size={legacyWheelSize}') && !stage.includes('layout='), 'wheel sized to the measured space');
   assert(stage.includes('showSpinButton={false}') && stage.includes('id="legacy-draw-button"'), 'DRAW lives in the action bar, not under the wheel');
   assert(!dash.includes('Ready to Draw Winners for') && !dash.includes('size={440}') && !dash.includes('— Lucky Draw</span>'), 'old title-above-wheel markup is gone');
 }

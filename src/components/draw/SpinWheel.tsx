@@ -52,12 +52,10 @@ export interface SpinWheelProps {
 
   // Visual Styling Variant
   variant?: 'broadcast' | 'controlRoom' | 'default';
-
-  // Layout only: 'stack' = wheel above badge / slot machine (default); 'side' = wheel left, the rest
-  // (plus sideContent, e.g. the page's DRAW button) in a column on the right, for short wide screens.
-  layout?: 'stack' | 'side';
-  sideContent?: React.ReactNode;
 }
+
+/** Height of the slim loan-number strip under the countdown pill (always reserved in broadcast). */
+const LOAN_STRIP_HEIGHT = 44;
 
 /** Text shown on every wheel segment (auto-fitted between the hub and the rim). */
 export const WHEEL_SEGMENT_TEXT = 'Dhanlakshmi Mahaevents';
@@ -103,8 +101,6 @@ export default function SpinWheel({
   winnerCustomerName: propWinnerCustomerName,
   slotMachineIdleMessage = 'READY FOR THE REVEAL',
   variant = 'default',
-  layout = 'stack',
-  sideContent = null,
 }: SpinWheelProps) {
   // Normalize segments (supports new WheelSegment[] or legacy prizes prop)
   const allSegments: WheelSegment[] = (propSegments && propSegments.length > 0)
@@ -356,6 +352,11 @@ export default function SpinWheel({
     ? propWinnerCustomerName
     : (segments[targetIdx]?.customerName || null);
 
+  // Broadcast loan-number strip: shown only while the wheel turns, and only when there are loan numbers.
+  // Its space is always kept, so the layout never depends on the data.
+  const hasLoanData = effectiveCandidateLoanNumbers.length > 0 || Boolean(effectiveWinningLoanNumber && String(effectiveWinningLoanNumber).trim());
+  const showLoanStrip = showSlotMachine && hasLoanData && internalSpinning;
+
   const handleSpinButtonClick = async () => {
     if (disabled || internalSpinning || isPreparing) return;
     if (onSpinClick) {
@@ -367,7 +368,6 @@ export default function SpinWheel({
     }
   };
 
-  const isSide = layout === 'side';
   // Broadcast pointer + medallion scale with the wheel (46x58 pointer and 96px medallion at 500px).
   const pointerW = Math.round(Math.min(60, Math.max(30, size * 0.092)));
   const pointerH = Math.round((pointerW * 58) / 46);
@@ -377,13 +377,9 @@ export default function SpinWheel({
 
   return (
     <div
-      className={isSide
-        ? 'flex flex-row items-center justify-center select-none relative w-full overflow-visible'
-        : 'flex flex-col items-center select-none pt-7 sm:pt-8 relative w-full overflow-visible'}
-      style={isSide ? { gap: 'clamp(28px, 3.5vw, 72px)' } : undefined}
-      data-wheel-layout={layout}
+      className="flex flex-col items-center select-none pt-7 sm:pt-8 relative w-full overflow-visible"
+      data-wheel-layout="stack"
     >
-      <div className={isSide ? 'pt-7 sm:pt-8 shrink-0' : 'contents'}>
       {/* Main Container */}
       <div 
         data-wheel-box
@@ -585,36 +581,65 @@ export default function SpinWheel({
           </div>
         </div>
       </div>
-      </div>
 
-      <div
-        data-wheel-side
-        className={isSide ? 'flex flex-col items-center justify-center min-w-0' : 'contents'}
-        style={isSide && showSlotMachine ? { width: 'min(512px, 42vw)' } : undefined}
-      >
-      {/* 25-Second Countdown Status Badge during animation.
-          Broadcast keeps the badge's space before/after the spin (hidden), so nothing moves when it appears. */}
-      {(internalSpinning || isBroadcast) && (
+      {/* Broadcast: the countdown pill directly under the wheel and, under it, the slim loan-number strip
+          (same width as the pill). Both keep their space before / after the spin (hidden), so the layout
+          is the same for every draw whether or not the loan numbers arrived. */}
+      {isBroadcast ? (
+        <div data-wheel-under className="mt-8 sm:mt-9 inline-flex flex-col items-stretch z-20 max-w-full">
+          <div
+            id="wheel-countdown-badge"
+            aria-hidden={!internalSpinning}
+            className={`px-4 py-1.5 rounded-full flex items-center justify-center gap-3${internalSpinning ? '' : ' invisible'}`}
+            style={{
+              padding: '10px 26px',
+              background: 'linear-gradient(180deg, rgba(16,26,47,0.95), rgba(7,11,22,0.95))',
+              border: '1px solid rgba(220,174,76,0.45)',
+              boxShadow: '0 10px 30px rgba(0,0,0,0.5), 0 0 24px rgba(220,174,76,0.18)',
+              color: '#f4dfa4',
+              fontFamily: "'Montserrat', 'DL Devanagari', system-ui, sans-serif",
+              fontWeight: 800,
+              fontSize: 20,
+              letterSpacing: '0.08em',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span className="w-2.5 h-2.5 rounded-full bg-[#ebc874] animate-pulse" />
+            <span>Revealing {pluralWord(giftCount ?? 2, 'winner', 'winners')} in <span style={{ fontVariantNumeric: 'tabular-nums', color: '#fffaf0' }}>{countdownSeconds}</span>s</span>
+          </div>
+          {/* Width 0 + min-width 100%: the strip takes the pill's width and never widens the column */}
+          <div
+            data-wheel-slot
+            aria-hidden={!showLoanStrip}
+            className={`mt-2 ${showLoanStrip ? '' : 'invisible'}`}
+            style={{ width: 0, minWidth: '100%', height: LOAN_STRIP_HEIGHT }}
+          >
+            {showSlotMachine && hasLoanData && (
+              <LoanNumberSlotMachine
+                winningLoanNumber={effectiveWinningLoanNumber}
+                candidateLoanNumbers={effectiveCandidateLoanNumbers}
+                isSpinning={internalSpinning || isSpinning}
+                spinDurationMs={activeRemainingMs}
+                hasLanded={hasLanded}
+                winnerCustomerName={effectiveWinnerCustomerName}
+                idleMessage={slotMachineIdleMessage}
+                variant="broadcast"
+                strip
+                showFullLoanNumbers={showFullLoanNumbers}
+              />
+            )}
+          </div>
+        </div>
+      ) : (
+      <>
+      {/* 25-Second Countdown Status Badge during animation */}
+      {internalSpinning && (
         <div 
           id="wheel-countdown-badge"
-          aria-hidden={!internalSpinning}
-          className={isBroadcast
-            ? `${isSide ? 'mt-0' : 'mt-8 sm:mt-9'} px-4 py-1.5 rounded-full flex items-center gap-3 z-20${internalSpinning ? '' : ' invisible'}`
-            : 'mt-8 sm:mt-9 px-4 py-1.5 bg-black/85 border border-[#C79A3B] rounded-full text-amber-300 font-black text-xs sm:text-sm tracking-widest shadow-[0_0_15px_rgba(212,175,55,0.4)] animate-pulse flex items-center gap-2 z-20'}
-          style={isBroadcast ? {
-            padding: '10px 26px',
-            background: 'linear-gradient(180deg, rgba(16,26,47,0.95), rgba(7,11,22,0.95))',
-            border: '1px solid rgba(220,174,76,0.45)',
-            boxShadow: '0 10px 30px rgba(0,0,0,0.5), 0 0 24px rgba(220,174,76,0.18)',
-            color: '#f4dfa4',
-            fontFamily: "'Montserrat', 'DL Devanagari', system-ui, sans-serif",
-            fontWeight: 800,
-            fontSize: 20,
-            letterSpacing: '0.08em',
-          } : undefined}
+          className="mt-8 sm:mt-9 px-4 py-1.5 bg-black/85 border border-[#C79A3B] rounded-full text-amber-300 font-black text-xs sm:text-sm tracking-widest shadow-[0_0_15px_rgba(212,175,55,0.4)] animate-pulse flex items-center gap-2 z-20"
         >
-          <span className={isBroadcast ? 'w-2.5 h-2.5 rounded-full bg-[#ebc874] animate-pulse' : 'w-2 h-2 rounded-full bg-amber-400 animate-ping'} />
-          <span>Revealing {pluralWord(giftCount ?? 2, 'winner', 'winners')} in {isBroadcast ? <span style={{ fontVariantNumeric: 'tabular-nums', color: '#fffaf0' }}>{countdownSeconds}</span> : countdownSeconds}s</span>
+          <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+          <span>Revealing {pluralWord(giftCount ?? 2, 'winner', 'winners')} in {countdownSeconds}s</span>
         </div>
       )}
 
@@ -650,7 +675,7 @@ export default function SpinWheel({
 
       {/* 3. Slot-Machine Loan Number Display - Positioned Strictly Below Wheel and Spin Button */}
       {showSlotMachine && (
-        <div data-wheel-slot className="w-full max-w-lg mt-4 sm:mt-5 px-2 sm:px-4 z-20">
+        <div className="w-full max-w-lg mt-4 sm:mt-5 px-2 sm:px-4 z-20">
           <LoanNumberSlotMachine
             winningLoanNumber={effectiveWinningLoanNumber}
             candidateLoanNumbers={effectiveCandidateLoanNumbers}
@@ -659,14 +684,14 @@ export default function SpinWheel({
             hasLanded={hasLanded}
             winnerCustomerName={effectiveWinnerCustomerName}
             idleMessage={slotMachineIdleMessage}
-            variant={variant === 'broadcast' ? 'broadcast' : 'default'}
+            variant="default"
             showFullLoanNumbers={showFullLoanNumbers}
           />
         </div>
       )}
 
       {/* Real-time Status or Winner Callout (only in default/controlRoom mode) */}
-      {hasLanded && activeWinner && !hideWinnerCallout && variant !== 'broadcast' && (
+      {hasLanded && activeWinner && !hideWinnerCallout && (
         <div className="mt-6 px-6 py-3 bg-gradient-to-r from-emerald-600 to-emerald-700 border-2 border-emerald-300 rounded-2xl text-white font-black shadow-[0_0_25px_rgba(16,185,129,0.5)] animate-in zoom-in duration-500 flex flex-col items-center text-center max-w-md w-full">
           <span className="text-xs uppercase tracking-widest text-emerald-200">Winner Selected!</span>
           <span className="text-xl tracking-wide text-yellow-300 mt-0.5">{activeWinner.customerName}</span>
@@ -687,8 +712,8 @@ export default function SpinWheel({
           )}
         </div>
       )}
-      {sideContent}
-      </div>
+      </>
+      )}
     </div>
   );
 }

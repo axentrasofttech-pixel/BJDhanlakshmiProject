@@ -1981,9 +1981,8 @@ export function AdminDrawsDashboard() {
   // Full-viewport wheel stage (same grid as the operator draw screen): wheel = largest circle that fits
   const legacyWheelStageRef = useRef<HTMLElement | null>(null);
   const legacyWheelContentRef = useRef<HTMLDivElement | null>(null);
-  const { size: legacyWheelSize, layout: legacyWheelLayout } = useWheelFit(legacyWheelStageRef, legacyWheelContentRef, {
+  const { size: legacyWheelSize } = useWheelFit(legacyWheelStageRef, legacyWheelContentRef, {
     active: Boolean(activeBatch) && !batchCompleted,
-    allowSide: true,
     initial: 440,
   });
 
@@ -2089,7 +2088,7 @@ export function AdminDrawsDashboard() {
           >
             <div
               ref={legacyWheelContentRef}
-              className={`flex flex-col items-center justify-center w-full ${legacyWheelLayout === 'side' ? 'max-w-[1600px]' : 'max-w-4xl'}`}
+              className="flex flex-col items-center justify-center w-full max-w-4xl"
             >
               <div className="text-center mb-2 shrink-0 max-w-full">
                 <span className="dl-eyebrow" style={{ color: 'var(--dl-accent)' }}>
@@ -2110,7 +2109,6 @@ export function AdminDrawsDashboard() {
                   isSpinning={isSpinning}
                   onSpinEnd={handleSpinEnd}
                   size={legacyWheelSize}
-                  layout={legacyWheelLayout}
                   variant="broadcast"
                   prizeName={activeBatch.scope_name}
                   spinDurationMs={25000}
