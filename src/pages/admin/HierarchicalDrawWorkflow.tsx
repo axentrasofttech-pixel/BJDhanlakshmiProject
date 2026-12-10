@@ -316,6 +316,8 @@ const getNameForLevelItem = (item: any, level: DrawLevel): string =>
  */
 /** Longest the draw list request may take before the screen offers Retry. */
 const STATUS_REQUEST_TIMEOUT_MS = 15000;
+/** Requests for the selected scope (gifts): 15 s each, one automatic retry. */
+const SCOPE_REQUEST_TIMEOUT_MS = 15000;
 
 const markScopeCompletedLocally = (wf: WorkflowStatus, level: DrawLevel, drawKey: string): WorkflowStatus => {
   const scopeId = parseDrawKey(drawKey).scopeId;
@@ -409,7 +411,11 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   // --- POPUP & SELECTION STATE ---
   const [showLocationPopup, setShowLocationPopup] = useState<boolean>(false);
   const [selectedScopeId, setSelectedScopeId] = useState<string | null>(null);
-  const [popupPrizesPreview, setPopupPrizesPreview] = useState<any[]>([]);
+  // Gifts of the selected scope. Only the answer for the CURRENT selection (key) is ever shown.
+  const [prizesPreview, setPrizesPreview] = useState<{ key: string; state: 'loading' | 'ok' | 'error'; prizes: any[]; error: string }>(
+    { key: '', state: 'ok', prizes: [], error: '' }
+  );
+  const [prizesReloadNonce, setPrizesReloadNonce] = useState<number>(0);
   const [startingBatch, setStartingBatch] = useState<boolean>(false);
   // Draw being prepared by START ("Preparing Gold draw…") and whether it is taking longer than usual
   const [startingKind, setStartingKind] = useState<string>('');
@@ -697,6 +703,10 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
+  // The level on screen NOW (a list answer that arrives after a level switch must use the new level)
+  const activeLevelRef = useRef<DrawLevel>(activeLevel);
+  activeLevelRef.current = activeLevel;
+
   // --- FETCH WORKFLOW STATUS ---
   const fetchStatus = useCallback(
     async (
@@ -736,10 +746,11 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
         if (data.success) {
           setStatus(data);
 
-          const isCurrentLocked = isLevelOrderLocked(data, activeLevel);
+          const levelNow = activeLevelRef.current;
+          const isCurrentLocked = isLevelOrderLocked(data, levelNow);
 
           const shouldSync = syncLevelToCurrent || isCurrentLocked;
-          const targetLevel = shouldSync ? data.currentActiveLevel || 'BSM' : activeLevel;
+          const targetLevel = shouldSync ? data.currentActiveLevel || 'BSM' : levelNow;
           if (shouldSync) {
             setActiveLevel(targetLevel);
           }
@@ -799,33 +810,85 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     }
   }, [operator, fetchStatus]);
 
-  // Load preview of allocated prizes when selectedScopeId changes inside Popup
+  // Gifts of the selected scope in the popup. Every selection gets its own request (15 s timeout,
+  // one automatic retry); an answer for an older selection is dropped (request id + abort), and the
+  // loading state always ends (finally): loaded, or "Couldn't load gifts — Retry".
+  // The item START would start (same rule as selectedItem below: the choice, else the first drawable)
+  const pendingForSelection = getPendingForLevel(status, activeLevel);
+  const previewItemForSelection =
+    pendingForSelection.find((it) => getIdForLevelItem(it, activeLevel) === selectedScopeId) ||
+    pendingForSelection.find(isDrawableItem) ||
+    null;
+  const previewIdForSelection = previewItemForSelection ? getIdForLevelItem(previewItemForSelection, activeLevel) : null;
+  const previewZsmIdForSelection = getZsmIdForLevelItem(previewItemForSelection);
+  const prizesKey = operator && showLocationPopup && previewIdForSelection
+    ? `${activeLevel}|${previewIdForSelection}|${previewZsmIdForSelection || ''}`
+    : '';
+  const prizesRequestSeqRef = useRef<number>(0);
   useEffect(() => {
-    if (!operator || !showLocationPopup || !selectedScopeId) {
-      setPopupPrizesPreview([]);
+    const seq = ++prizesRequestSeqRef.current;
+    if (!prizesKey || !previewIdForSelection) {
+      setPrizesPreview({ key: '', state: 'ok', prizes: [], error: '' });
       return;
     }
-    const token = getAuthToken();
-    const previewItem = getPendingForLevel(status, activeLevel).find(
-      (it) => getIdForLevelItem(it, activeLevel) === selectedScopeId
-    );
-    const previewZsmId = getZsmIdForLevelItem(previewItem);
-    const zsmParam = previewZsmId ? `&zsmId=${previewZsmId}` : '';
-    const previewKey = parseDrawKey(selectedScopeId);
+    const isLatest = () => seq === prizesRequestSeqRef.current;
+    const controllers: AbortController[] = [];
+    const zsmParam = previewZsmIdForSelection ? `&zsmId=${previewZsmIdForSelection}` : '';
+    const previewKey = parseDrawKey(previewIdForSelection);
     const subParam = previewKey.subDraw !== 'MAIN' ? `&subDraw=${encodeURIComponent(previewKey.subDraw)}` : '';
-    fetch(`/api/draw/prizes?drawLevel=${activeLevel}${zsmParam}&scopeId=${previewKey.scopeId}${subParam}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {}
-    })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.success && Array.isArray(d.prizes)) {
-          setPopupPrizesPreview(d.prizes);
-        } else {
-          setPopupPrizesPreview([]);
+    const url = `/api/draw/prizes?drawLevel=${activeLevel}${zsmParam}&scopeId=${previewKey.scopeId}${subParam}`;
+    setPrizesPreview({ key: prizesKey, state: 'loading', prizes: [], error: '' });
+
+    const attempt = async (): Promise<any[]> => {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const timer = setTimeout(() => controller.abort(), SCOPE_REQUEST_TIMEOUT_MS);
+      try {
+        const token = getAuthToken();
+        const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: controller.signal });
+        const d = await res.json().catch(() => null);
+        if (!res.ok || !d?.success || !Array.isArray(d.prizes)) {
+          throw new Error(d?.message || `The server answered ${res.status}`);
         }
-      })
-      .catch(() => setPopupPrizesPreview([]));
-  }, [operator, showLocationPopup, selectedScopeId, activeLevel, status]);
+        return d.prizes;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    void (async () => {
+      let lastError = '';
+      try {
+        for (let tryNo = 0; tryNo < 2; tryNo++) {
+          if (!isLatest()) return;
+          try {
+            const prizes = await attempt();
+            if (isLatest()) setPrizesPreview({ key: prizesKey, state: 'ok', prizes, error: '' });
+            return;
+          } catch (err: any) {
+            lastError = err?.name === 'AbortError' ? 'The request timed out.' : err?.message || 'Network error.';
+          }
+        }
+        if (isLatest()) setPrizesPreview({ key: prizesKey, state: 'error', prizes: [], error: lastError });
+      } finally {
+        // Never leave this selection "loading": anything unresolved here is an error the operator can retry
+        if (isLatest()) {
+          setPrizesPreview((prev) => (prev.key === prizesKey && prev.state === 'loading' ? { ...prev, state: 'error', error: lastError || 'Not loaded.' } : prev));
+        }
+      }
+    })();
+
+    return () => {
+      // a newer selection (or closing the popup) abandons this one: its answer is never applied
+      for (const c of controllers) c.abort();
+    };
+  }, [prizesKey, prizesReloadNonce]);
+
+  // The gifts shown for the current selection (never another scope's gifts)
+  const prizesForSelection = prizesPreview.key === prizesKey ? prizesPreview : { key: prizesKey, state: 'loading' as const, prizes: [], error: '' };
+  const popupPrizesPreview: any[] = prizesForSelection.state === 'ok' ? prizesForSelection.prizes : [];
+  const prizesLoading = Boolean(prizesKey) && prizesForSelection.state === 'loading';
+  const prizesFailed = Boolean(prizesKey) && prizesForSelection.state === 'error';
 
   // Missing/insufficient ZSM allocation for the selected scope. The server refuses to start such a
   // draw anyway; this keeps START DRAW disabled while the error is on screen.
@@ -1522,7 +1585,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
 
   // --- START SELECTED LOCATION / SCOPE FROM POPUP ---
   const handleStartSelectedDraw = async () => {
-    const targetId = selectedScopeId || (selectedItem ? getIdForLevelItem(selectedItem, activeLevel) : null);
+    // Exactly the item named on the button (never a stale id of another level)
+    const targetId = selectedItem ? getIdForLevelItem(selectedItem, activeLevel) : null;
     if (!targetId) {
       setErrorMessage('Please select a draw before pressing START.');
       return;
@@ -1896,6 +1960,22 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const isRemoteDrawRunning = Boolean(
     activeRemoteDraw && activeRemoteDraw.batchId !== controllerBatchId && !activeRemoteDraw.isBatchCompleted
   );
+
+  // START is disabled ONLY for one of these reasons, and the reason is always shown under it.
+  // (A failed gifts load is not one: the panel offers Retry and the server checks everything on START.)
+  const startBlockReason: string = !selectedItem || selectedIsLocked
+    ? ''
+    : isRemoteDrawRunning
+      ? `Draw in progress — ${activeRemoteDraw?.scopeName || 'another draw'}`
+      : selectedItem?.is_completed && !selectedItem?.active_batch
+        ? 'Already drawn.'
+        : statusRefreshing
+          ? 'Refreshing the list…'
+          : prizesLoading
+            ? 'Loading gifts…'
+            : allocationError
+              ? 'Prize allocation missing (see above).'
+              : '';
 
   // Deterministic responsive grid modifier class (1 col mobile, 2 cols @768px+, 3 cols @1280px+)
   // Separate Diamond draw (Thar): ONE big featured winner card instead of the grid
@@ -2667,8 +2747,42 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                           </div>
                         )}
 
+                        {!selectedIsLocked && prizesLoading && (
+                          <div
+                            data-testid="gifts-loading"
+                            role="status"
+                            className="pt-4 border-t dl-divider flex items-center gap-2 font-semibold"
+                            style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-text-lo)' }}
+                          >
+                            <RotateCw className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                            <span>Loading gifts…</span>
+                          </div>
+                        )}
+                        {!selectedIsLocked && prizesFailed && (
+                          <div
+                            data-testid="gifts-load-failed"
+                            role="alert"
+                            className="pt-4 border-t dl-divider flex items-center justify-between gap-3 font-semibold"
+                            style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-danger)' }}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <span className="min-w-0" title={prizesForSelection.error || undefined}>Couldn&rsquo;t load gifts</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setPrizesReloadNonce((n) => n + 1)}
+                              data-testid="gifts-retry"
+                              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-bold shrink-0 cursor-pointer"
+                              style={{ color: 'var(--dl-gold-300)', border: '1px solid var(--dl-gold-300)' }}
+                            >
+                              <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                              Retry
+                            </button>
+                          </div>
+                        )}
                         {popupPrizesPreview.length > 0 && (
-                          <div className="space-y-3 pt-4 border-t dl-divider">
+                          <div className="space-y-3 pt-4 border-t dl-divider" data-testid="gifts-panel">
                             <div className="flex flex-wrap gap-2">
                               {sortByPrizeDisplay(popupPrizesPreview, (p: any) => ({ name: p.name, id: p.prize_id ?? p.id })).slice(0, 8).map((p: any, i: number) => {
                                 const rem = Number(p.remaining_quantity ?? p.available_quantity ?? 0);
@@ -2761,15 +2875,11 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                     <button
                       type="button"
                       onClick={startingBatch && startSlow ? handleRetryStart : handleStartSelectedDraw}
-                      disabled={(startingBatch && !startSlow) || statusRefreshing || Boolean(allocationError) || Boolean(isRemoteDrawRunning)}
+                      disabled={(startingBatch && !startSlow) || (!startingBatch && Boolean(startBlockReason))}
                       data-testid="start-selected-draw"
                       data-resume={selectedIsInterrupted ? 'true' : undefined}
-                      data-state={startingBatch ? (startSlow ? 'slow' : 'preparing') : 'ready'}
-                      title={
-                        isRemoteDrawRunning
-                          ? `Draw in progress — ${activeRemoteDraw?.scopeName}`
-                          : allocationError || (statusRefreshing ? 'Refreshing the list…' : undefined)
-                      }
+                      data-state={startingBatch ? (startSlow ? 'slow' : 'preparing') : startBlockReason ? 'blocked' : 'ready'}
+                      title={startBlockReason || undefined}
                       className="dl-btn-gold w-full py-4 px-6 shrink-0 cursor-pointer flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
                       style={{ fontSize: 'var(--dl-fs-md)' }}
                     >
@@ -2792,7 +2902,19 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                         </>
                       )}
                     </button>
-                    ) : !selectedItem ? (
+                    ) : null}
+                    {selectedItem && !selectedIsLocked && !startingBatch && startBlockReason && (
+                      <p
+                        data-testid="start-block-reason"
+                        role="status"
+                        className="flex items-center justify-center gap-2 text-center font-semibold -mt-1"
+                        style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-text-md)' }}
+                      >
+                        {(statusRefreshing || prizesLoading) && <RotateCw className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />}
+                        <span>{startBlockReason}</span>
+                      </p>
+                    )}
+                    {selectedItem && !selectedIsLocked ? null : !selectedItem ? (
                       <div
                         data-testid="no-drawable-scope"
                         className="dl-alert dl-alert-warning shrink-0 flex items-start gap-2"

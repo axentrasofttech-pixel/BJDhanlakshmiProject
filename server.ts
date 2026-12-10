@@ -109,6 +109,8 @@ import {
   getCouponsDir,
   seedPersistentStorage
 } from "./src/server/storageConfig";
+import { cachedDrawScope, drawScopeCacheKey, invalidateDrawScopeCache, warmDrawScopeCache } from "./src/server/drawScopeCache";
+import { normalizeSubDraw } from "./src/server/zsmSubDraw";
 
 // Persistent and bundled uploads storage configuration
 const persistentUploadsDir = getPersistentUploadsDir();
@@ -308,6 +310,7 @@ let publicStatsCache: { timestamp: number; data: any } | null = null;
 
 export function invalidateCouponCaches() {
   invalidateDrawListSnapshot();
+  invalidateDrawScopeCache();
   couponStatsCache.clear();
   couponTerritoryCache.clear();
   couponDistLocationsCache.clear();
@@ -847,6 +850,26 @@ async function startServer() {
         if (done) return;
         done = true;
         invalidateDrawListSnapshot();
+      };
+      res.on('finish', invalidate);
+      res.on('close', invalidate);
+    }
+    next();
+  });
+
+  // Per-scope draw previews (src/server/drawScopeCache.ts) depend on prize stock and draw batches too, so
+  // EVERY write clears them, the draw-flow writes included. Only the heartbeat and the draw-key login
+  // (no data written) are exempt.
+  const DRAW_SCOPE_CACHE_KEEP_PATHS = new Set(['/api/draw/batch/heartbeat', '/api/draw/workflow/authenticate']);
+  app.use((req, res, next) => {
+    const method = req.method.toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !DRAW_SCOPE_CACHE_KEEP_PATHS.has(req.path)) {
+      invalidateDrawScopeCache(); // before: no stale preview while the write runs
+      let done = false;
+      const invalidate = () => {
+        if (done) return;
+        done = true;
+        invalidateDrawScopeCache(); // after: drops any preview computed during the write
       };
       res.on('finish', invalidate);
       res.on('close', invalidate);
@@ -2004,7 +2027,10 @@ async function startServer() {
       }
       if (!zsmId) zsmId = 472;
 
-      const preview = await previewDrawScope(pool, drawLevel, zsmId, scopeId, undefined, (req.query.subDraw as string) || null);
+      const sub = normalizeSubDraw(drawLevel, (req.query.subDraw as string) || null);
+      const preview = await cachedDrawScope(drawScopeCacheKey('preview', [drawLevel, zsmId, scopeId, sub]), () =>
+        previewDrawScope(pool, drawLevel, zsmId, scopeId, undefined, sub)
+      );
       res.json({ success: true, preview });
     } catch (err: any) {
       console.error("GET /api/draw/preview-scope error:", err);
@@ -2613,6 +2639,14 @@ async function startServer() {
   });
 
   // 9. Get Prizes for Draw Level and Scope
+  // Gifts panel of the draw screen: cached per scope until the next write (Diamond: 4-6 s uncached)
+  const loadScopePrizesCached = (drawLevel: DrawLevel, zsmId: number, scopeId: number | null, subDraw: string | null): Promise<any> => {
+    const sub = normalizeSubDraw(drawLevel, subDraw);
+    return cachedDrawScope(drawScopeCacheKey('prizes', [drawLevel, zsmId, scopeId, sub]), () =>
+      getScopePrizes(pool, drawLevel, zsmId, scopeId, sub)
+    );
+  };
+
   app.get("/api/draw/prizes", authenticateDrawWorkflowToken, async (req, res) => {
     try {
       const drawLevel = ((req.query.drawLevel as string) || 'BSM') as DrawLevel;
@@ -2623,7 +2657,7 @@ async function startServer() {
       if (!zsmId) {
         return res.status(400).json({ success: false, message: `Cannot resolve the ${levelLabel('ZSM')} of ${levelLabel(drawLevel)} scope #${scopeId ?? '?'}.` });
       }
-      const data = await getScopePrizes(pool, drawLevel, zsmId, scopeId, (req.query.subDraw as string) || null);
+      const data = await loadScopePrizesCached(drawLevel, zsmId, scopeId, (req.query.subDraw as string) || null);
       res.json({ success: true, ...data });
     } catch (err: any) {
       console.error("GET /api/draw/prizes error:", err);
@@ -3011,6 +3045,33 @@ async function startServer() {
       // List view: cached snapshot (identical output, see drawListSnapshot.ts). Draw execution keeps the SQL path.
       const result = await getWorkflowStatus(pool, { operatorId, role }, { source: 'snapshot' });
       res.json(result);
+      // Warm the gifts panel of every drawable Gold / Platinum / Diamond scope (current level first),
+      // one after another in the background, so selecting a scope shows its gifts at once.
+      try {
+        const levels: Array<[DrawLevel, any[]]> = [
+          ['ZSM', (result as any)?.zsm?.scopes || []],
+          ['RSM', (result as any)?.rsm?.scopes || []],
+          ['ASM', (result as any)?.asm?.scopes || []],
+        ];
+        const current = String((result as any)?.currentActiveLevel || '');
+        levels.sort((a, b) => Number(b[0] === current) - Number(a[0] === current));
+        const jobs: Array<{ key: string; compute: () => Promise<unknown> }> = [];
+        for (const [lv, scopes] of levels) {
+          for (const sc of scopes) {
+            const scopeId = Number(sc?.scope_id);
+            const zsmId = Number(sc?.zsm_id);
+            if (!scopeId || !zsmId || sc?.is_completed || !sc?.is_eligible) continue;
+            const sub = normalizeSubDraw(lv, sc?.sub_draw || null);
+            jobs.push({
+              key: drawScopeCacheKey('prizes', [lv, zsmId, scopeId, sub]),
+              compute: () => loadScopePrizesCached(lv, zsmId, scopeId, sub),
+            });
+          }
+        }
+        warmDrawScopeCache(jobs);
+      } catch {
+        /* warming is best effort */
+      }
     } catch (err: any) {
       console.error("GET /api/draw/workflow/status error:", err);
       res.status(500).json({ success: false, message: err.message || "Failed to fetch workflow status" });
