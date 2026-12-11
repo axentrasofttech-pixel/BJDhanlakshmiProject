@@ -63,6 +63,11 @@ async function runTestSuite() {
     'Authorization': `Bearer ${adminToken}`,
     'Content-Type': 'application/json'
   };
+  const drawOpToken = jwt.sign({ id: 0, username: 'draw_operator', role: 'draw_operator', name: 'Test Draw Operator' }, JWT_SECRET, { expiresIn: '1h' });
+  const drawOpHeaders = {
+    'Authorization': `Bearer ${drawOpToken}`,
+    'Content-Type': 'application/json'
+  };
 
   let zeroWinnerFixtureBatchId = null;
   try {
@@ -156,7 +161,7 @@ async function runTestSuite() {
       port: PORT,
       path: '/api/draw/batch/create',
       method: 'POST',
-      headers: authHeaders
+      headers: drawOpHeaders
     }, {
       drawLevel: 'BSM',
       zsmId: 472,
@@ -223,7 +228,7 @@ async function runTestSuite() {
       port: PORT,
       path: '/api/draw/batch/create',
       method: 'POST',
-      headers: authHeaders
+      headers: drawOpHeaders
     }, {
       drawLevel: 'BSM',
       zsmId: 472,

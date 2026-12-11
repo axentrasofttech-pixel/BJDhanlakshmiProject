@@ -204,7 +204,6 @@ export function clearAuthStorage(role?: UserRole | 'ALL'): void {
       localStorage.removeItem(AUTH_STORAGE_KEYS.ADMIN_LOCAL_USER);
       localStorage.removeItem(AUTH_STORAGE_KEYS.ADMIN_LOCAL_ID);
       localStorage.removeItem(AUTH_STORAGE_KEYS.ADMIN_DIAMOND_SCOPE_LOCAL);
-      for (const k of DRAW_OPERATOR_SESSION_KEYS) sessionStorage.removeItem(k);
     }
 
     if (!role || role === 'ALL' || role === 'HIERARCHY' || role === 'OPERATOR') {

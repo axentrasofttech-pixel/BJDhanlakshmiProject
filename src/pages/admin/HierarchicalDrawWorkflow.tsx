@@ -38,7 +38,7 @@ import { firstVideoWinner, prizeVideoFor, prizeRevealLabel, revealScopeText, rev
 import { sortByPrizeDisplay, sortWinnersForDisplay } from '../../utils/prizeDisplayOrder';
 import { levelLabel, levelPluralLabel } from '../../utils/levelLabels';
 import { isJwtExpired } from '../../utils/authSession';
-import DrawPasscodeScreen, { clearDrawOperatorSession, getAdminDrawToken, lockDrawScreen } from '../../components/draw/DrawPasscodeScreen';
+import DrawPasscodeScreen, { clearDrawOperatorSession, getAdminSessionJwt, getDrawOperatorToken, lockDrawScreen } from '../../components/draw/DrawPasscodeScreen';
 import { countNoun } from '../../utils/plural';
 
 export type DrawLevel = 'BSM' | 'ASM' | 'RSM' | 'ZSM';
@@ -187,42 +187,20 @@ const DEFAULT_SEGMENTS: WheelSegment[] = [
   { id: '8', couponId: 'DM-08', customerName: 'Dhanlakshmi', color: '#be185d' },
 ];
 
-// A logged-in admin's token (role admin, unexpired) unless this tab was locked: '' otherwise.
-const getAdminSessionToken = (): string => getAdminDrawToken();
+// Admin session JWT used strictly for optional non-draw UI checks (e.g. ?preview=thankyou), NEVER for draw auth.
+const getAdminSessionToken = (): string => getAdminSessionJwt();
 
 /**
- * Token for the draw API calls. A logged-in admin's own (unexpired) token always wins: every draw
- * endpoint accepts it. The draw-key operator token is used only without an admin login, and never
- * once it has expired (an old operator token left in the tab must not be sent for a fresh admin).
+ * Token for the draw API calls: strictly the independent Draw Operator JWT from sessionStorage.
+ * Admin login tokens are NEVER used as a fallback or substitute for Draw Operator authentication.
  */
 const getAuthToken = (): string => {
   if (typeof window === 'undefined') return '';
-  const admin = getAdminSessionToken();
-  if (admin && !isJwtExpired(admin)) return admin;
-  const op = sessionStorage.getItem('draw_operator_token') || '';
-  if (op && !isJwtExpired(op)) return op;
-  return admin || '';
+  return getDrawOperatorToken();
 };
 
-/** True when the draw-key session stored in this tab can still be used (admin login or a live operator token). */
-const hasUsableDrawSession = (): boolean => {
-  const admin = getAdminSessionToken();
-  if (admin && !isJwtExpired(admin)) return true;
-  const op = sessionStorage.getItem('draw_operator_token') || '';
-  return Boolean(op) && !isJwtExpired(op);
-};
-
-/** The logged-in admin skips the draw key: the screen runs with the admin's own token. */
-const ADMIN_DRAW_OPERATOR: WorkflowOperator = {
-  id: 0,
-  role: 'ADMIN',
-  name: 'Admin',
-  fullName: 'Admin',
-  phone: '',
-  zsmId: null,
-  allowedLevels: ['BSM', 'ASM', 'RSM', 'ZSM'],
-  assignedLocationIds: [],
-};
+/** True when this tab holds an unexpired independent Draw Operator session. */
+const hasUsableDrawSession = (): boolean => Boolean(getAuthToken());
 
 /** A list item that can be drawn now: not completed and not locked (an in-progress draw always counts). */
 /** Heartbeat of the controlling screen (server: src/server/drawLiveLock.ts, stale after 20 s). */
@@ -368,13 +346,18 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     try {
       const saved = sessionStorage.getItem('draw_access_verified');
       const savedOp = sessionStorage.getItem('workflow_operator');
-      if (saved !== 'true' || !savedOp) return getAdminSessionToken() ? ADMIN_DRAW_OPERATOR : null;
-      // An old draw-key session whose token has expired is dropped: ask for the draw key again
+      if (saved !== 'true' || !savedOp) return null;
+      // An expired or missing draw-key token requires entering the Draw Operator passcode again
       if (!hasUsableDrawSession()) {
         clearDrawOperatorSession();
         return null;
       }
-      return JSON.parse(savedOp);
+      const parsed = JSON.parse(savedOp);
+      if (String(parsed?.role || '').toLowerCase() !== 'draw_operator') {
+        clearDrawOperatorSession();
+        return null;
+      }
+      return parsed;
     } catch {
       return null;
     }
@@ -732,9 +715,9 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           ...(controller ? { signal: controller.signal } : {})
         });
-        if (res.status === 401 && token && token !== getAdminSessionToken()) {
-          // The draw-key operator token was refused (expired / invalid): end the draw-key session only,
-          // never the admin login. The operator enters the draw key again.
+        if (res.status === 401 || res.status === 403) {
+          // Draw Operator token was refused (expired / invalid): end the draw-key session only,
+          // never touching any Admin session in the browser.
           if (isLatest()) {
             clearDrawOperatorSession();
             setOperator(null);
@@ -1211,6 +1194,14 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       reconnectionDelay: 1000
     });
     socketRef.current = s;
+    s.on('connect_error', (err: any) => {
+      const msg = String(err?.message || '');
+      if (msg.includes('Token expired') || msg.includes('Invalid token') || msg.includes('Forbidden')) {
+        clearDrawOperatorSession();
+        setOperator(null);
+        setErrorMessage('Draw access has expired or is invalid. Please re-enter the draw key.');
+      }
+    });
     s.emit('REQUEST_LIVE_STATE');
 
     s.on('SERVER_TIME', (data: any) => {

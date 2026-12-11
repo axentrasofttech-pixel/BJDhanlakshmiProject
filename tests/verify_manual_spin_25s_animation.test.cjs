@@ -108,6 +108,17 @@ async function runVerification() {
       return;
     }
 
+    const opAuthRes = await httpRequest({
+      path: '/api/draw/workflow/authenticate',
+      method: 'POST',
+      body: { passcode: process.env.DRAW_OPERATOR_PASSCODE || 'START123' }
+    });
+    const drawOpToken = opAuthRes.data?.token;
+    if (!drawOpToken) {
+      recordTest('Setup', 'Draw Operator Authentication', false, `Status: ${opAuthRes.statusCode}`);
+      return;
+    }
+
     // ========================================================================
     // SUITE 1: Code Structure & Contract Checks
     // ========================================================================
@@ -188,7 +199,7 @@ async function runVerification() {
     const spinSyncRes = await httpRequest({
       path: '/api/draw/batch/spin',
       method: 'POST',
-      headers: { 'Authorization': `Bearer ${adminToken}` },
+      headers: { 'Authorization': `Bearer ${drawOpToken}` },
       body: {
         batchId: 'BATCH_TEST_MANUAL_25S',
         scopeName: 'Test Location',

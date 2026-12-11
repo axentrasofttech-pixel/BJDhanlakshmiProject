@@ -41,8 +41,8 @@ const payload = (t) => JSON.parse(Buffer.from(String(t).split('.')[1], 'base64ur
   console.log('1. Static');
   const app = read('src/App.tsx');
   check(/<Route path="\/admin\/draws" element=\{<DrawsEntry \/>\} \/>/.test(app), '/admin/draws uses DrawsEntry (no admin ProtectedRoute for operators)');
-  check(/if \(getAdminSessionJwt\(\)\) \{[\s\S]*?<ProtectedRoute role="ADMIN">\s*<AdminDrawsDashboard \/>/.test(app) && /return <HierarchicalDrawWorkflow \/>;/.test(app),
-    'admin -> admin draw dashboard; anyone else -> draw screen only');
+  check(!/getAdminSessionJwt\(\)/.test(app) && /return <HierarchicalDrawWorkflow \/>;/.test(app),
+    '/admin/draws always renders HierarchicalDrawWorkflow (Admin login never bypasses draw login)');
   check(/<ProtectedRoute role="ADMIN">\s*<AdminLiveScreenControlRoom \/>/.test(app), '/admin/live-screen (control room) still needs the admin login');
   check(/expiresIn: '12h'/.test(read('src/server/drawWorkflowService.ts')), 'draw_operator token expires after 12 h');
   const live = read('src/pages/LiveScreen.tsx');
@@ -102,7 +102,11 @@ const payload = (t) => JSON.parse(Buffer.from(String(t).split('.')[1], 'base64ur
     const r = await call(u, OP, m);
     check(r.status === 401 || r.status === 403, `operator token refused: ${m} ${u} (${r.status})`);
   }
-  for (const u of [...drawApis, '/api/admin/winners', '/api/admin/prizes', '/api/draw/history']) {
+  for (const u of drawApis) {
+    const r = await call(u, ADMIN);
+    check(r.status === 403, `admin token refused on draw API without draw passcode: GET ${u} (${r.status})`);
+  }
+  for (const u of ['/api/admin/winners', '/api/admin/prizes', '/api/draw/history']) {
     const r = await call(u, ADMIN);
     check(r.status === 200, `admin token still works: GET ${u} (${r.status})`);
   }
@@ -232,17 +236,17 @@ const payload = (t) => JSON.parse(Buffer.from(String(t).split('.')[1], 'base64ur
       if (done) { await sleep(2500); await rp.locator(NEXT).first().click().catch(() => {}); await sleep(2000); }
     }
 
-    console.log('6. A logged-in admin skips the draw key');
+    console.log('6. A logged-in admin does NOT skip the draw key');
     const ad = await newPage(b3, { fn: (adm) => {
       sessionStorage.setItem('admin_token', adm); localStorage.setItem('token', adm);
       sessionStorage.setItem('admin', JSON.stringify({ id: 1, username: 'admin', role: 'admin' })); sessionStorage.setItem('admin_id', '1');
     }, arg: ADMIN });
     await ad.goto(`${BASE}/admin/draws`, { waitUntil: 'domcontentloaded' });
-    const adList = await ad.waitForSelector('[data-testid^="level-step-"]', { timeout: 120000 }).then(() => true).catch(() => false);
-    check(adList && (await ad.locator('[data-testid="draw-passcode-screen"]').count()) === 0, 'admin: /admin/draws opens the list without the draw key');
+    const adPass = await ad.waitForSelector('[data-testid="draw-passcode-screen"]', { timeout: 120000 }).then(() => true).catch(() => false);
+    check(adPass && (await ad.locator('[data-testid^="level-step-"]').count()) === 0, 'admin: /admin/draws still requires draw passcode');
     await ad.goto(`${BASE}/live-screen`, { waitUntil: 'domcontentloaded' });
-    const adLive = await ad.waitForSelector('[data-wheel-box]', { timeout: 120000 }).then(() => true).catch(() => false);
-    check(adLive && (await ad.locator('[data-testid="draw-passcode-screen"]').count()) === 0, 'admin: /live-screen opens without the draw key');
+    const adLivePass = await ad.waitForSelector('[data-testid="draw-passcode-screen"]', { timeout: 120000 }).then(() => true).catch(() => false);
+    check(adLivePass && (await ad.locator('[data-wheel-box]').count()) === 0, 'admin: /live-screen still requires draw passcode');
   } catch (e) {
     check(false, 'walk stopped', String(e && e.message ? e.message : e).split('\n')[0]);
   } finally {

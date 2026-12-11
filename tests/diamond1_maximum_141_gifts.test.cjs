@@ -95,6 +95,18 @@ async function getAdminToken() {
   throw new Error(`Failed to authenticate admin: ${JSON.stringify(loginRes.data)}`);
 }
 
+async function getDrawOperatorToken() {
+  const opRes = await httpRequest({
+    path: '/api/draw/workflow/authenticate',
+    method: 'POST',
+    body: { passcode: process.env.DRAW_OPERATOR_PASSCODE || 'START123' }
+  });
+  if (opRes.data && opRes.data.token) {
+    return opRes.data.token;
+  }
+  throw new Error(`Failed to authenticate draw operator: ${JSON.stringify(opRes.data)}`);
+}
+
 async function runRegressionSuite() {
   console.log('================================================================');
   console.log('STARTING DIAMOND1 (ZSM 2) MAXIMUM 141 GIFTS REGRESSION SUITE');
@@ -105,6 +117,8 @@ async function runRegressionSuite() {
   const pool = await mysql.createPool(DB_CONFIG);
   const token = await getAdminToken();
   const authHeaders = { Authorization: `Bearer ${token}` };
+  const drawOpToken = await getDrawOperatorToken();
+  const drawOpHeaders = { Authorization: `Bearer ${drawOpToken}` };
 
   try {
     // ------------------------------------------------------------------------
@@ -114,7 +128,7 @@ async function runRegressionSuite() {
     {
       const resPrizes = await httpRequest({
         path: `/api/draw/prizes?drawLevel=BSM&zsmId=${DIAMOND1_ZSM_ID}`,
-        headers: authHeaders
+        headers: drawOpHeaders
       });
 
       const catalogRules = resPrizes.data.all_rules || resPrizes.data.all_tier_rules || [];

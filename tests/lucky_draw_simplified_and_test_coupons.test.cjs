@@ -135,7 +135,16 @@ async function runTestSuite() {
     }
     adminToken = loginRes.data.token;
     const authHeaders = { Authorization: `Bearer ${adminToken}` };
-    console.log('  Admin Authenticated. Bearer token acquired.\n');
+    const opAuthRes = await httpRequest({
+      path: '/api/draw/workflow/authenticate',
+      method: 'POST',
+      body: { passcode: process.env.DRAW_OPERATOR_PASSCODE || 'START123' }
+    });
+    if (!opAuthRes.data?.token) {
+      throw new Error('Draw operator auth failed: ' + JSON.stringify(opAuthRes.data));
+    }
+    const drawOpHeaders = { Authorization: `Bearer ${opAuthRes.data.token}` };
+    console.log('  Admin & Draw Operator Authenticated. Bearer tokens acquired.\n');
 
     // -------------------------------------------------------------------------
     // Clean up any previous test records
@@ -412,7 +421,7 @@ async function runTestSuite() {
     const createBatchRes = await httpRequest({
       path: '/api/draw/batch/create',
       method: 'POST',
-      headers: authHeaders,
+      headers: drawOpHeaders,
       body: { drawLevel: 'BSM', zsmId: 472, scopeId: testLocationId }
     });
     const testBatchId = createBatchRes.data?.batch_id;

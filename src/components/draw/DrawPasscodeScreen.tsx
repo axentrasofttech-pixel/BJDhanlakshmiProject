@@ -24,11 +24,9 @@ export function getAdminSessionJwt(): string {
   return String(parseJwtPayload(s.token)?.role || '').toLowerCase() === 'admin' ? s.token : '';
 }
 
-/** A logged-in admin skips the draw key, unless this tab was locked ("Lock"). */
+/** Always empty for draw authentication: an Admin login must never skip or substitute for the draw key. */
 export function getAdminDrawToken(): string {
-  if (typeof window === 'undefined') return '';
-  if (sessionStorage.getItem(DRAW_SCREEN_LOCKED_KEY) === '1') return '';
-  return getAdminSessionJwt();
+  return '';
 }
 
 export function lockDrawScreen(): void {

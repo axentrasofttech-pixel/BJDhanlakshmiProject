@@ -71,12 +71,12 @@ export const authenticateToken = createRoleAuthMiddleware(['admin'], 'Forbidden:
 
 /**
  * Workflow Draw Authentication Middleware
- * Permits full Admin tokens and scoped draw_operator tokens ONLY on the
- * HierarchicalDrawWorkflow /api/draw/* endpoints.
+ * Requires an independent Draw Operator token (role === 'draw_operator').
+ * Admin credentials alone must not substitute for Draw Operator authentication.
  */
 export const authenticateDrawWorkflowToken = createRoleAuthMiddleware(
-  ['admin', 'draw_operator'],
-  'Forbidden: Admin or draw operator role required'
+  ['draw_operator'],
+  'Forbidden: Draw Operator authentication required'
 );
 
 /**

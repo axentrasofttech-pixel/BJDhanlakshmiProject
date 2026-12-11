@@ -98,8 +98,10 @@ async function main() {
   await f('/api/admin/winners', { headers: new Headers({ Authorization: `Bearer ${adminToken}` }) });
   check(redirects.length === 1 && redirects[0] === '/admin-login', 'TOKEN_EXPIRED for the admin\'s own token: logged out to /admin-login', JSON.stringify(redirects));
   check(session.getItem('admin_token') === null && local.getItem('token') === null, 'admin tokens cleared');
-  check(session.getItem('draw_operator_token') === null && session.getItem('draw_access_verified') === null,
-    'admin logout also ends the draw-key session of the tab');
+  check(
+    session.getItem('draw_operator_token') === oldOperatorToken && session.getItem('draw_access_verified') === 'true',
+    'admin logout does NOT clear the independent draw-operator session'
+  );
   check(session.getItem('auth_session_expired_message') === 'Your session has expired. Please log in again.', 'login page shows the expiry message');
 
   console.log('2. decision + header parsing');
@@ -123,12 +125,14 @@ async function main() {
   const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8');
   const wf = read('src/pages/admin/HierarchicalDrawWorkflow.tsx');
   const gat = wf.slice(wf.indexOf('const getAuthToken = (): string => {'), wf.indexOf('const getAuthToken = (): string => {') + 500);
-  check(gat.indexOf('getAdminSessionToken()') > -1 && gat.indexOf('getAdminSessionToken()') < gat.indexOf("'draw_operator_token'"),
-    'draw screen sends the admin token first, the draw-key token only without an admin login');
-  check(/if \(op && !isJwtExpired\(op\)\) return op;/.test(wf), 'an expired draw-key token is never sent');
+  const dp = read('src/components/draw/DrawPasscodeScreen.tsx');
+  check(!gat.includes('getAdminSessionToken') && gat.includes('getDrawOperatorToken()'),
+    'draw screen uses ONLY the independent draw-operator token (never falls back to admin login)');
+  check(/getDrawOperatorToken[\s\S]*!isJwtExpired\(t\)/.test(dp),
+    'an expired draw-key token is never returned by getDrawOperatorToken');
   check(/if \(!hasUsableDrawSession\(\)\) \{\s*clearDrawOperatorSession\(\);\s*return null;/.test(wf), 'an expired draw-key session is not restored');
-  check(/res\.status === 401 && token && token !== getAdminSessionToken\(\)/.test(wf) && /Draw access has expired/.test(wf),
-    "a 401 for the draw-key token ends only the draw-key session");
+  check(/res\.status === 401 \|\| res\.status === 403/.test(wf) && /Draw access has expired/.test(wf),
+    "a 401/403 ends only the draw-key session without logging out Admin");
   const live = read('src/pages/LiveScreen.tsx');
   check(!/err\.message\?\.includes\('Forbidden'\)/.test(live), 'LiveScreen: a socket Forbidden no longer logs out');
 

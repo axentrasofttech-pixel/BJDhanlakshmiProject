@@ -36,7 +36,6 @@ import {
   PlayCircle,
   FileSpreadsheet,
   Lock,
-  RotateCcw,
 } from 'lucide-react';
 
 import AdminInquiries from './AdminInquiries';
@@ -196,8 +195,9 @@ export default function AdminDashboardPage() {
     { name: t('adminDashboard.navCommissionGeneration'), path: '/admin/commission-generation', icon: IndianRupee },
     { name: t('adminDashboard.navWinners'), path: '/admin/winners', icon: Award },
     { name: 'Lucky Draw', path: '/admin/draws', icon: Award },
-    { name: 'Preassigned Vehicles', path: '/admin/preassigned-prizes', icon: Award },
-    { name: 'Draw Revert / Reset', path: '/admin/draw-revert', icon: RotateCcw },
+    // Hidden from sidebar navigation; direct routes (/admin/preassigned-prizes, /admin/draw-revert) remain active:
+    // { name: 'Preassigned Vehicles', path: '/admin/preassigned-prizes', icon: Award },
+    // { name: 'Draw Revert / Reset', path: '/admin/draw-revert', icon: RotateCcw },
     { name: t('adminDashboard.navPrizes'), path: '/admin/prizes', icon: Award },
     { name: t('adminDashboard.navNotifications'), path: '/admin/notifications', icon: Bell },
     { name: 'Contact Messages', path: '/admin/inquiries', icon: MessageSquare, badge: newInquiriesCount },
@@ -252,7 +252,7 @@ export default function AdminDashboardPage() {
         ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
       `}>
           {/* Brand */}
-          <div className="px-6 py-5 border-b border-[#162B4D] flex justify-between items-center bg-[#071426]/50">
+          <div className="px-6 py-5 border-b border-[#162B4D] flex justify-between items-center bg-[#071426]/50 shrink-0">
             <div>
               <div className="flex items-center gap-2.5 mb-0.5">
                 <div className="w-8 h-8 rounded-lg bg-[#1557B0]/25 border border-[#1557B0]/50 flex items-center justify-center text-[#C79A3B] shrink-0">
@@ -276,7 +276,7 @@ export default function AdminDashboardPage() {
           </div>
 
           {/* Nav */}
-          <nav className="flex-1 py-3 px-3 space-y-0.5 overflow-y-auto">
+          <nav className="flex-1 min-h-0 py-3 px-3 space-y-0.5 overflow-y-auto admin-sidebar-scroll">
             {navItems.map((item) => {
               const isActive = (item.path === '/admin' || item.path === '/admin/hierarchy')
                 ? location.pathname === item.path
@@ -309,7 +309,7 @@ export default function AdminDashboardPage() {
           </nav>
 
           {/* Logout */}
-          <div className="p-3 border-t border-white/10">
+          <div className="p-3 border-t border-white/10 shrink-0">
             <button
               onClick={handleLogout}
               className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium

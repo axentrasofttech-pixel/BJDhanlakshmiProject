@@ -90,8 +90,8 @@ console.log('--- 3. Server auth, time stamps, and broadcast state ---');
   const middleware = read('src/server/authMiddleware.ts');
 
   assert(
-    /io\.use[\s\S]*role !== 'admin' && role !== 'draw_operator'/.test(server),
-    'Socket.IO handshake allows admin and draw_operator while rejecting other roles'
+    /io\.use[\s\S]*role !== 'draw_operator'/.test(server),
+    'Socket.IO handshake allows independent draw_operator while rejecting other roles (including admin alone)'
   );
   assert(
     middleware.includes("role !== 'admin' && role !== 'draw_operator'"),
@@ -99,7 +99,7 @@ console.log('--- 3. Server auth, time stamps, and broadcast state ---');
   );
   assert(
     server.includes('app.get("/api/draw/live-state", authenticateDrawWorkflowToken'),
-    '/api/draw/live-state permits admin and draw_operator tokens'
+    '/api/draw/live-state requires independent draw_operator token'
   );
   assert(
     server.includes('socket.emit("SERVER_TIME", { serverTime: Date.now() })') &&

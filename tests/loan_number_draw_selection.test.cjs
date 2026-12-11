@@ -112,6 +112,15 @@ async function runTests() {
     }
     adminToken = loginRes.data.token;
     const authHeaders = { Authorization: `Bearer ${adminToken}` };
+    const opAuthRes = await httpRequest({
+      path: '/api/draw/workflow/authenticate',
+      method: 'POST',
+      body: { passcode: process.env.DRAW_OPERATOR_PASSCODE || 'START123' }
+    });
+    if (!opAuthRes.data?.token) {
+      throw new Error('Failed to authenticate draw operator: ' + JSON.stringify(opAuthRes.data));
+    }
+    const drawOpHeaders = { Authorization: `Bearer ${opAuthRes.data.token}` };
     recordTest('Setup', 'Admin Authentication', true, 'Acquired JWT token');
 
     // 2. Clean up any previous test artifacts
@@ -274,7 +283,7 @@ async function runTests() {
     const createRes = await httpRequest({
       path: '/api/draw/batch/create',
       method: 'POST',
-      headers: authHeaders,
+      headers: drawOpHeaders,
       body: { drawLevel: 'BSM', zsmId, scopeId: testLocId }
     });
 
@@ -366,7 +375,7 @@ async function runTests() {
     const completeRes = await httpRequest({
       path: '/api/draw/batch/complete-all',
       method: 'POST',
-      headers: authHeaders,
+      headers: drawOpHeaders,
       body: { batchId }
     });
 

@@ -17,7 +17,6 @@ import {
   Layers,
   GitFork,
   UserCheck,
-  RotateCcw,
 } from 'lucide-react';
 import { DashboardLayout } from '../dashboard/DashboardLayout';
 import { NavItem, UserProfile } from '../dashboard/types';
@@ -144,16 +143,17 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       path: '/admin/draws',
       icon: Award,
     },
-    {
-      name: 'Preassigned Vehicles',
-      path: '/admin/preassigned-prizes',
-      icon: Award,
-    },
-    {
-      name: 'Draw Revert / Reset',
-      path: '/admin/draw-revert',
-      icon: RotateCcw,
-    },
+    // Hidden from sidebar navigation; direct routes (/admin/preassigned-prizes, /admin/draw-revert) remain active:
+    // {
+    //   name: 'Preassigned Vehicles',
+    //   path: '/admin/preassigned-prizes',
+    //   icon: Award,
+    // },
+    // {
+    //   name: 'Draw Revert / Reset',
+    //   path: '/admin/draw-revert',
+    //   icon: RotateCcw,
+    // },
     {
       name: t('adminDashboard.navGallery', 'Gallery'),
       path: '/admin/gallery',

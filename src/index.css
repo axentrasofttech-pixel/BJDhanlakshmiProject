@@ -156,6 +156,15 @@
   }
 }
 
+/* Admin Sidebar: clean vertical scroll without visible scrollbar across Chrome, Edge, Firefox, Safari */
+.admin-sidebar-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.admin-sidebar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 /* ══════════════════════════════════════════════════════
    CORPORATE DESIGN SYSTEM UTILITIES & PRESTIGE CLASSES
    ══════════════════════════════════════════════════════ */

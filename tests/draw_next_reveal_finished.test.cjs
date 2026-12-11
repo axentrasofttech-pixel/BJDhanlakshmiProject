@@ -113,6 +113,10 @@ function completedBody(batchId, level) {
     console.log('--- 1. Auth & validation ---');
     const noAuth = await request('POST', '/api/draw/batch/reveal-finished', null, { batchId: 'X' });
     assert(noAuth.status === 401, `reveal-finished without token is refused (got ${noAuth.status})`);
+    const adminRejected = await request('POST', '/api/draw/batch/reveal-finished', adminToken, { batchId: 'X' });
+    assert(adminRejected.status === 403, `reveal-finished refuses admin-only token (got ${adminRejected.status})`);
+    const socketAdminRejected = await connect(adminToken).then(() => false).catch(() => true);
+    assert(socketAdminRejected, 'Socket.IO handshake refuses admin-only token without draw_operator login');
     const noBatch = await request('POST', '/api/draw/batch/reveal-finished', operatorToken, {});
     assert(noBatch.status === 400, `reveal-finished without batchId is 400 (got ${noBatch.status})`);
 
@@ -124,10 +128,10 @@ function completedBody(batchId, level) {
       const batchId = `TEST-NEXT-${Date.now()}-${n}`;
       console.log(`--- 2.${n} ${level}${n === 5 ? ' (Thar)' : ''}: winners shown, then NEXT ---`);
 
-      // Operator window + a second synced window + the live screen (admin)
+      // Operator window + a second synced window + the live screen (draw_operator)
       const opWin = await connect(operatorToken);
       const syncWin = await connect(operatorToken);
-      const liveWin = await connect(adminToken);
+      const liveWin = await connect(operatorToken);
       sockets.push(opWin.s, syncWin.s, liveWin.s);
 
       const done = await request('POST', '/api/draw/batch/completed', operatorToken, completedBody(batchId, level));

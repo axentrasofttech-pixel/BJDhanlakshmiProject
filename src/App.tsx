@@ -11,7 +11,6 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import AdminLoginPage from './pages/admin/AdminLoginPage';
-import { AdminDrawsDashboard } from './pages/admin/AdminDrawsDashboard';
 import AdminLiveScreenControlRoom from './pages/admin/AdminLiveScreenControlRoom';
 import ResellerDashboardPage from './pages/reseller/ResellerDashboardPage';
 import LiveScreen from './pages/LiveScreen';
@@ -31,21 +30,12 @@ import HierarchyScopedReportsPage from './pages/hierarchy/HierarchyScopedReports
 import HierarchyProfilePage from './pages/hierarchy/HierarchyProfilePage';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import HierarchicalDrawWorkflow from './pages/admin/HierarchicalDrawWorkflow';
-import { getAdminSessionJwt } from './components/draw/DrawPasscodeScreen';
 
 /**
- * /admin/draws needs NO admin login: access is controlled by the draw key (DRAW_OPERATOR_PASSCODE).
- * A logged-in admin gets the admin draw dashboard as before (draw key skipped); anyone else gets only
- * the draw screen behind the draw-key screen (no admin pages, menus or admin API calls).
+ * /admin/draws uses independent Draw Operator passcode authentication (DRAW_OPERATOR_PASSCODE).
+ * An existing Admin session never bypasses or substitutes for Draw Operator login.
  */
 function DrawsEntry() {
-  if (getAdminSessionJwt()) {
-    return (
-      <ProtectedRoute role="ADMIN">
-        <AdminDrawsDashboard />
-      </ProtectedRoute>
-    );
-  }
   return <HierarchicalDrawWorkflow />;
 }
 

@@ -117,7 +117,16 @@ async function runRegressionSuite() {
     }
     adminToken = loginRes.data.token;
     const authHeaders = { Authorization: `Bearer ${adminToken}` };
-    console.log('  Admin Authenticated. Bearer token acquired.\n');
+    const opAuthRes = await httpRequest({
+      path: '/api/draw/workflow/authenticate',
+      method: 'POST',
+      body: { passcode: process.env.DRAW_OPERATOR_PASSCODE || 'START123' }
+    });
+    if (!opAuthRes.data?.token) {
+      throw new Error('Draw operator auth failed: ' + JSON.stringify(opAuthRes.data));
+    }
+    const drawOpHeaders = { Authorization: `Bearer ${opAuthRes.data.token}` };
+    console.log('  Admin & Draw Operator Authenticated. Bearer tokens acquired.\n');
 
     // ==========================================================================
     // PRIORITY 1: Correct Prize IDs and Gift Mappings in Migration SQL
@@ -187,8 +196,8 @@ async function runRegressionSuite() {
       `Status: ${unauthSpinRes.statusCode}`
     );
 
-    // 2.2 Spin wheel synchronization accepts authorized request
-    const authSpinRes = await httpRequest({
+    // 2.2 Spin wheel synchronization rejects admin-only token (403) and accepts draw_operator token (200)
+    const adminSpinRes = await httpRequest({
       path: '/api/draw/batch/spin',
       method: 'POST',
       headers: authHeaders,
@@ -197,7 +206,21 @@ async function runRegressionSuite() {
     recordTest(
       2,
       'Stage Screen Sync',
-      '/api/draw/batch/spin accepts authenticated admin request and broadcasts BATCH_SPIN_TRIGGERED',
+      '/api/draw/batch/spin rejects admin-only token with 403 Forbidden',
+      adminSpinRes.statusCode === 403,
+      `Status: ${adminSpinRes.statusCode}`
+    );
+
+    const authSpinRes = await httpRequest({
+      path: '/api/draw/batch/spin',
+      method: 'POST',
+      headers: drawOpHeaders,
+      body: { batchId: 'BATCH_TEST_123' }
+    });
+    recordTest(
+      2,
+      'Stage Screen Sync',
+      '/api/draw/batch/spin accepts authenticated draw_operator request and broadcasts BATCH_SPIN_TRIGGERED',
       authSpinRes.statusCode === 200 && authSpinRes.data?.success === true,
       `Status: ${authSpinRes.statusCode}, Success: ${authSpinRes.data?.success}`
     );
@@ -331,7 +354,7 @@ async function runRegressionSuite() {
     const crossZsmBatchRes = await httpRequest({
       path: '/api/draw/batch/create',
       method: 'POST',
-      headers: authHeaders,
+      headers: drawOpHeaders,
       body: { drawLevel: 'BSM', zsmId: 472, scopeId: zsm2LocId }
     });
     recordTest(
@@ -351,7 +374,7 @@ async function runRegressionSuite() {
       const crossAsmRes = await httpRequest({
         path: '/api/draw/batch/create',
         method: 'POST',
-        headers: authHeaders,
+        headers: drawOpHeaders,
         body: { drawLevel: 'ASM', zsmId: 472, scopeId: zsm2Asm.id }
       });
       recordTest(
@@ -413,13 +436,13 @@ async function runRegressionSuite() {
       httpRequest({
         path: '/api/draw/batch/create',
         method: 'POST',
-        headers: authHeaders,
+        headers: drawOpHeaders,
         body: { drawLevel: 'BSM', zsmId: 472, scopeId: testLocId }
       }),
       httpRequest({
         path: '/api/draw/batch/create',
         method: 'POST',
-        headers: authHeaders,
+        headers: drawOpHeaders,
         body: { drawLevel: 'BSM', zsmId: 472, scopeId: testLocId }
       })
     ]);
@@ -530,7 +553,7 @@ async function runRegressionSuite() {
       const blockedBatchRes = await httpRequest({
         path: '/api/draw/batch/create',
         method: 'POST',
-        headers: authHeaders,
+        headers: drawOpHeaders,
         body: { drawLevel: 'BSM', zsmId: 589, scopeId: belowThresholdZsm2Scope.scope_id }
       });
       recordTest(

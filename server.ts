@@ -764,8 +764,8 @@ async function startServer() {
           );
         }
         const role = (decoded?.role || '').toLowerCase();
-        if (role !== 'admin' && role !== 'draw_operator') {
-          return next(new Error('Forbidden: Admin access required'));
+        if (role !== 'draw_operator') {
+          return next(new Error('Forbidden: Draw operator access required'));
         }
         (socket as any).user = decoded;
         next();

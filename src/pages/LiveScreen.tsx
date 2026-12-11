@@ -33,7 +33,7 @@ import GoldenAmbientParticles from '../components/draw/GoldenAmbientParticles';
 import PrizeVideoBackdrop from '../components/draw/PrizeVideoBackdrop';
 import PrizeVideoReveal from '../components/draw/PrizeVideoReveal';
 import ThankYouScreen from '../components/draw/ThankYouScreen';
-import DrawPasscodeScreen, { clearDrawOperatorSession, getAdminDrawToken, getDrawOperatorToken, lockDrawScreen } from '../components/draw/DrawPasscodeScreen';
+import DrawPasscodeScreen, { clearDrawOperatorSession, getDrawOperatorToken, lockDrawScreen } from '../components/draw/DrawPasscodeScreen';
 import { liveShowsThankYou, isThankYouPreview } from '../utils/thankYou';
 import { levelLabel } from '../utils/levelLabels';
 import { prizeVideoFor, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../utils/prizeVideos';
@@ -42,9 +42,7 @@ import '../styles/draw-tokens.css';
 import { maskMobile } from '../utils/maskMobile';
 import { countNoun } from '../utils/plural';
 import {
-  getActiveSession,
   parseJwtPayload,
-  clearAuthStorage,
   isJwtExpired
 } from '../utils/authSession';
 
@@ -99,18 +97,14 @@ const DEFAULT_PREVIEW_SEGMENTS: WheelSegment[] = [
 ];
 
 export default function LiveScreen() {
-  const navigate = useNavigate();
-
-  // Authentication & Stage Launch States
+  // Authentication & Stage Launch States (strictly independent Draw Operator passcode)
   const [authStatus, setAuthStatus] = useState<
-    'CHECKING' | 'AUTHORIZED_ADMIN' | 'AUTHORIZED_OPERATOR' | 'UNAUTHENTICATED'
+    'CHECKING' | 'AUTHORIZED_OPERATOR' | 'UNAUTHENTICATED'
   >('CHECKING');
-  // The token of this screen: the admin's own, or the draw-key operator token (no admin login needed)
+  // Independent Draw Operator token (never inherits Admin session)
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminUser, setAdminUser] = useState<any | null>(null);
-  const isAuthorized = authStatus === 'AUTHORIZED_ADMIN' || authStatus === 'AUTHORIZED_OPERATOR';
-  const isOperatorRef = useRef<boolean>(false);
-  isOperatorRef.current = authStatus === 'AUTHORIZED_OPERATOR';
+  const isAuthorized = authStatus === 'AUTHORIZED_OPERATOR';
   const [accessNotice, setAccessNotice] = useState<string>('');
   const [isBroadcastLaunched, setIsBroadcastLaunched] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -184,9 +178,8 @@ export default function LiveScreen() {
     isSpinningRef.current = isSpinning;
   }, [isSpinning]);
 
-  // Safe logout handler that cleans storage, socket and draw presentation state
-  // Draw-key (operator) mode ends the draw-key session only and shows the draw-key screen again;
-  // the admin mode keeps its old behaviour (admin logout -> admin login page).
+  // Safe logout handler that cleans ONLY the Draw Operator session, socket and draw presentation state
+  // (never logs out or clears an independent Admin session).
   const handleLogout = useCallback((msg?: string) => {
     if (socketRef.current) {
       socketRef.current.disconnect();
@@ -194,18 +187,10 @@ export default function LiveScreen() {
     }
     setAdminToken(null);
     setAdminUser(null);
-    if (isOperatorRef.current) {
-      clearDrawOperatorSession();
-      setAccessNotice(msg || '');
-      setAuthStatus('UNAUTHENTICATED');
-      return;
-    }
-    sessionStorage.removeItem('live_broadcast_launched');
-    localStorage.removeItem('live_broadcast_launched');
-    clearAuthStorage('ADMIN');
+    clearDrawOperatorSession();
+    setAccessNotice(msg || '');
     setAuthStatus('UNAUTHENTICATED');
-    navigate('/admin-login');
-  }, [navigate]);
+  }, []);
 
   // "Lock" (draw-key mode): ends this tab's draw-key session; the draw key is needed again
   const handleLock = () => {
@@ -442,22 +427,9 @@ export default function LiveScreen() {
     }
   }, [playAudio, playWinnerCheer, stopAudio, updateClockOffset]);
 
-  // Check active admin session on mount
+  // Check active independent Draw Operator session on mount (never inherit Admin session)
   useEffect(() => {
     try {
-      // 1. A logged-in admin (skips the draw key unless this tab was locked)
-      const adminJwt = getAdminDrawToken();
-      if (adminJwt) {
-        setAdminToken(adminJwt);
-        setAdminUser(getActiveSession('ADMIN').user || { name: 'Admin' });
-        setAuthStatus('AUTHORIZED_ADMIN');
-        setIsBroadcastLaunched(true);
-        sessionStorage.setItem('live_broadcast_launched', 'true');
-        localStorage.setItem('live_broadcast_launched', 'true');
-        return;
-      }
-
-      // 2. The draw-key session of this tab (DRAW_OPERATOR_PASSCODE, 12 h, sessionStorage)
       const opToken = getDrawOperatorToken();
       if (opToken) {
         setAdminToken(opToken);
@@ -466,7 +438,6 @@ export default function LiveScreen() {
         return;
       }
 
-      // 3. Anyone else: the draw-key screen (no admin login needed)
       setAuthStatus('UNAUTHENTICATED');
     } catch {
       setAuthStatus('UNAUTHENTICATED');

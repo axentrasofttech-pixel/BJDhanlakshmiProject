@@ -57,7 +57,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         aria-label="Dashboard Navigation"
       >
         {/* Brand Header */}
-        <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">
+        <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-lg overflow-hidden border border-gold-400 bg-white/10 shrink-0 shadow-xs">
               <img
@@ -110,7 +110,12 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         )}
 
         {/* Navigation Items */}
-        <nav className="flex-1 py-3 px-3 space-y-1 overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
+        <nav
+          className={cn(
+            'flex-1 min-h-0 py-3 px-3 space-y-1 overflow-y-auto',
+            portalVariant === 'admin' ? 'admin-sidebar-scroll' : 'scrollbar-thin scrollbar-thumb-white/10'
+          )}
+        >
           {navItems.map((item) => {
             const isActive = item.exact
               ? location.pathname === item.path
@@ -157,7 +162,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         </nav>
 
         {/* Footer with Logout */}
-        <div className="p-3 border-t border-white/10 bg-navy-950">
+        <div className="p-3 border-t border-white/10 bg-navy-950 shrink-0">
           <button
             onClick={onLogout}
             className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-rose-400 hover:bg-rose-950/40 hover:text-rose-300 transition-colors w-full cursor-pointer"
