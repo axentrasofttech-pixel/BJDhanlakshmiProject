@@ -490,13 +490,13 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   // "Resume draw": the resumed batch spins by itself as soon as its wheel is on screen
   const resumeSpinBatchRef = useRef<string | null>(null);
   const resumeSpinTriesRef = useRef<number>(0);
-  const handleClickDrawRef = useRef<() => void>(() => {});
+  const handleClickDrawRef = useRef<() => void>(() => { });
   const [spinStartedAtLocalMs, setSpinStartedAtLocalMs] = useState<number | null>(null);
   const lastSpinKeyRef = useRef<string>('');
   const pendingRemoteCompletedRef = useRef<any | null>(null);
   // Batch whose winners screen this tab left with NEXT (its own CLEAR_LIVE_SCREEN echo is then a no-op)
   const nextPressedBatchIdRef = useRef<string>('');
-  const stageRef =useRef<PresentationStage>('SELECTING_LOCATION');
+  const stageRef = useRef<PresentationStage>('SELECTING_LOCATION');
   const isSpinningRef = useRef<boolean>(false);
   stageRef.current = stage;
   isSpinningRef.current = isSpinning;
@@ -577,8 +577,10 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const wheelStageElRef = useRef<HTMLElement | null>(null);
   const wheelContentElRef = useRef<HTMLDivElement | null>(null);
   const wheelScreenActive = stage === 'WHEEL_READY' && Boolean(activeBatch) && !activeBatch?.isCompleted;
-  const { size: wheelSize } = useWheelFit(wheelStageElRef, wheelContentElRef, {
+  const { size: wheelSize, symmetric: wheelSymmetric } = useWheelFit(wheelStageElRef, wheelContentElRef, {
     active: wheelScreenActive,
+    allowSymmetric: true,
+    hasRail: isTharPrize,
     initial: 480,
   });
 
@@ -663,7 +665,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     if (tick) {
       if (isSpinningRef.current && (unmute || !isMuted)) {
         tick.loop = true;
-        tick.play().catch(() => {});
+        tick.play().catch(() => { });
       } else {
         primeAudio(tick);
       }
@@ -761,7 +763,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
             // Keep the operator's current choice if it can still be drawn (never keep a locked item)
             setSelectedScopeId((prev) =>
               prev !== null &&
-              targetPending.some((it) => getIdForLevelItem(it, targetLevel) === prev && isDrawableItem(it))
+                targetPending.some((it) => getIdForLevelItem(it, targetLevel) === prev && isDrawableItem(it))
                 ? prev
                 : firstId
             );
@@ -1000,14 +1002,14 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     setActiveRemoteDraw((prev) =>
       data.batchId
         ? {
-            batchId: data.batchId,
-            drawLevel: resolvedLevel,
-            scopeId,
-            scopeName,
-            bsmName: data.bsmName || prev?.bsmName || null,
-            isSpinning: false,
-            isBatchCompleted: true
-          }
+          batchId: data.batchId,
+          drawLevel: resolvedLevel,
+          scopeId,
+          scopeName,
+          bsmName: data.bsmName || prev?.bsmName || null,
+          isSpinning: false,
+          isBatchCompleted: true
+        }
         : null
     );
 
@@ -1064,14 +1066,14 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     setActiveRemoteDraw(
       state.batchId
         ? {
-            batchId: state.batchId,
-            drawLevel: resolvedLevel,
-            scopeId,
-            scopeName,
-            bsmName,
-            isSpinning: Boolean(state.isSpinning),
-            isBatchCompleted: Boolean(state.isBatchCompleted)
-          }
+          batchId: state.batchId,
+          drawLevel: resolvedLevel,
+          scopeId,
+          scopeName,
+          bsmName,
+          isSpinning: Boolean(state.isSpinning),
+          isBatchCompleted: Boolean(state.isBatchCompleted)
+        }
         : null
     );
 
@@ -1200,7 +1202,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
           latest().applyNoLiveDraw();
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     const s: Socket = io(window.location.origin, {
       auth: { token },
@@ -1703,7 +1705,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ batchId: openBatchId })
-      }).catch(() => {});
+      }).catch(() => { });
     };
     beat();
     const timer = window.setInterval(beat, DRAW_HEARTBEAT_MS);
@@ -1824,7 +1826,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         body: JSON.stringify({ batchId: leftBatchId })
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     // 1-4. Immediately hide winners screen, unmount wheel & DRAW button, and clear stale location state
@@ -1929,11 +1931,11 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const dropdownItems: any[] = sortDrawItems<any>(
     activeLevel === 'BSM'
       ? (status?.bsm?.eligibleLocations && status.bsm.eligibleLocations.length > 0
-          ? status.bsm.eligibleLocations
-          : [...(status?.bsm?.pendingLocations || []), ...(status?.bsm?.completedLocations || [])])
+        ? status.bsm.eligibleLocations
+        : [...(status?.bsm?.pendingLocations || []), ...(status?.bsm?.completedLocations || [])])
       : // Gold / Platinum / Diamond: like Silver, every pending and completed draw of both Diamonds
-        ((activeLevel === 'ASM' ? status?.asm?.scopes : activeLevel === 'RSM' ? status?.rsm?.scopes : status?.zsm?.scopes) || [])
-          .filter((s: any) => s.is_eligible || s.is_completed)
+      ((activeLevel === 'ASM' ? status?.asm?.scopes : activeLevel === 'RSM' ? status?.rsm?.scopes : status?.zsm?.scopes) || [])
+        .filter((s: any) => s.is_eligible || s.is_completed)
   );
   // The operator's choice, else the first drawable item (never falls back to a locked one)
   const selectedItem =
@@ -2047,35 +2049,35 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   // Sound / full screen / lock: in the top bar, and in the reveal's transparent header
   const headerIconButtons = (
     <>
-            <button
-              type="button"
-              onClick={handleSoundIcon}
-              className="dl-icon-btn cursor-pointer relative"
-              data-sound-toggle=""
-              data-audio-blocked={audioBlocked ? 'true' : undefined}
-              title={audioBlocked ? 'Sound is blocked by the browser: click to enable' : isMuted ? 'Unmute Sound' : 'Mute Sound'}
-            >
-              {isMuted ? <VolumeX className="w-5 h-5" style={{ color: 'var(--dl-danger)' }} /> : <Volume2 className="w-5 h-5" style={{ color: 'var(--dl-gold-300)' }} />}
-              {audioBlocked && <SoundBlockedDot />}
-            </button>
-            <button
-              type="button"
-              id="draw-fullscreen-toggle"
-              onClick={toggleFullscreen}
-              className="dl-icon-btn cursor-pointer"
-              title={isFullscreen ? 'Exit full screen' : 'Full screen'}
-              aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
-            >
-              {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
-            </button>
-            <button
-              type="button"
-              onClick={handleExitDraw}
-              className="dl-icon-btn cursor-pointer"
-              title="Lock Draw Screen"
-            >
-              <LogOut className="w-5 h-5" />
-            </button>
+      <button
+        type="button"
+        onClick={handleSoundIcon}
+        className="dl-icon-btn cursor-pointer relative"
+        data-sound-toggle=""
+        data-audio-blocked={audioBlocked ? 'true' : undefined}
+        title={audioBlocked ? 'Sound is blocked by the browser: click to enable' : isMuted ? 'Unmute Sound' : 'Mute Sound'}
+      >
+        {isMuted ? <VolumeX className="w-5 h-5" style={{ color: 'var(--dl-danger)' }} /> : <Volume2 className="w-5 h-5" style={{ color: 'var(--dl-gold-300)' }} />}
+        {audioBlocked && <SoundBlockedDot />}
+      </button>
+      <button
+        type="button"
+        id="draw-fullscreen-toggle"
+        onClick={toggleFullscreen}
+        className="dl-icon-btn cursor-pointer"
+        title={isFullscreen ? 'Exit full screen' : 'Full screen'}
+        aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
+      >
+        {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+      </button>
+      <button
+        type="button"
+        onClick={handleExitDraw}
+        className="dl-icon-btn cursor-pointer"
+        title="Lock Draw Screen"
+      >
+        <LogOut className="w-5 h-5" />
+      </button>
     </>
   );
 
@@ -2100,41 +2102,41 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
 
       {/* Minimal Uncluttered Top Bar (the broadcast reveal has its own transparent header) */}
       {!revealMode && (
-      <header className="dl-topbar h-16 shrink-0 px-3 sm:px-5 lg:px-10 flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
-          <span className="dl-badge dl-badge-accent shrink-0">
-            {levelLabel(activeLevel, 'upper')}<span className="hidden sm:inline">&nbsp;LEVEL</span>
-          </span>
+        <header className="dl-topbar h-16 shrink-0 px-3 sm:px-5 lg:px-10 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+            <span className="dl-badge dl-badge-accent shrink-0">
+              {levelLabel(activeLevel, 'upper')}<span className="hidden sm:inline">&nbsp;LEVEL</span>
+            </span>
 
-          {stage === 'WHEEL_READY' && activeScope && (
-            <div className="hidden sm:flex items-center gap-2 min-w-0" style={{ color: 'var(--dl-text-hi)' }}>
-              <MapPin className="w-5 h-5 shrink-0" style={{ color: 'var(--dl-gold-300)' }} />
-              <span className="dl-display truncate" style={{ fontSize: 'var(--dl-fs-md)', fontWeight: 800 }} title={activeScope.scopeName}>
-                {activeScope.scopeName}
-              </span>
-            </div>
-          )}
-        </div>
+            {stage === 'WHEEL_READY' && activeScope && (
+              <div className="hidden sm:flex items-center gap-2 min-w-0" style={{ color: 'var(--dl-text-hi)' }}>
+                <MapPin className="w-5 h-5 shrink-0" style={{ color: 'var(--dl-gold-300)' }} />
+                <span className="dl-display truncate" style={{ fontSize: 'var(--dl-fs-md)', fontWeight: 800 }} title={activeScope.scopeName}>
+                  {activeScope.scopeName}
+                </span>
+              </div>
+            )}
+          </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {!isSpinning && !isFinalizingDraw && stage === 'WHEEL_READY' && !isFollowerBatch && !isRemoteDrawRunning && (
-            <button
-              type="button"
-              onClick={() => {
-                setErrorMessage('');
-                setShowLocationPopup(true);
-              }}
-              className="dl-badge dl-badge-outline cursor-pointer h-10"
-              title={activeLevel === 'BSM' ? 'Locations' : `${levelLabel(activeLevel)} Scopes`}
-              aria-label={activeLevel === 'BSM' ? 'Locations' : `${levelLabel(activeLevel)} Scopes`}
-            >
-              <MapPin className="w-4 h-4" />
-              <span className="hidden sm:inline">{activeLevel === 'BSM' ? 'Locations' : `${levelLabel(activeLevel)} Scopes`}</span>
-            </button>
-          )}
-          {headerIconButtons}
-        </div>
-      </header>
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {!isSpinning && !isFinalizingDraw && stage === 'WHEEL_READY' && !isFollowerBatch && !isRemoteDrawRunning && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMessage('');
+                  setShowLocationPopup(true);
+                }}
+                className="dl-badge dl-badge-outline cursor-pointer h-10"
+                title={activeLevel === 'BSM' ? 'Locations' : `${levelLabel(activeLevel)} Scopes`}
+                aria-label={activeLevel === 'BSM' ? 'Locations' : `${levelLabel(activeLevel)} Scopes`}
+              >
+                <MapPin className="w-4 h-4" />
+                <span className="hidden sm:inline">{activeLevel === 'BSM' ? 'Locations' : `${levelLabel(activeLevel)} Scopes`}</span>
+              </button>
+            )}
+            {headerIconButtons}
+          </div>
+        </header>
       )}
 
       {/* Error Bar if any */}
@@ -2155,9 +2157,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
         <div id="fullscreen-winners-page" className="absolute inset-0" data-reveal="broadcast" data-prize-video={winnersVideo.src}>
           <PrizeVideoReveal
             className="absolute inset-0"
-            levelText={`${levelLabel((activeScope?.drawLevel || activeLevel), 'upper')}${
-              prizeRevealLabel(winnersVideo.winner.prize_name, winnersVideo.winner.prize_id) === 'GRAND PRIZE WINNER' ? ' · GRAND PRIZE' : ''
-            }`}
+            levelText={`${levelLabel((activeScope?.drawLevel || activeLevel), 'upper')}${prizeRevealLabel(winnersVideo.winner.prize_name, winnersVideo.winner.prize_id) === 'GRAND PRIZE WINNER' ? ' · GRAND PRIZE' : ''
+              }`}
             scopeText={revealScopeText(activeScope?.scopeName) || activeScope?.bsmName || null}
             hierarchyText={revealHierarchyText(winnersVideo.winner as any, activeScope?.drawLevel || activeLevel) || null}
             label={prizeRevealLabel(winnersVideo.winner.prize_name, winnersVideo.winner.prize_id)}
@@ -2191,214 +2192,215 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
           />
         </div>
       ) : /* VIEW A: SEPARATE FULL-SCREEN WINNERS DECLARED PAGE (WHEEL HIDDEN) */
-      stage === 'WINNERS_SCREEN' && activeBatch?.isCompleted ? (
-        <div
-          id="fullscreen-winners-page"
-          className={`dl-screen-content min-h-0 flex flex-col${prizeVideoActive ? ' dl-winners-on-video' : ''}`}
-          data-prize-video={prizeVideoActive ? winnersVideo?.src : undefined}
-        >
-          {/* Celebration Header */}
-          <div className="shrink-0 px-6 lg:px-12 pt-5 pb-4 flex flex-col sm:flex-row items-center justify-between gap-5 border-b" style={{ borderColor: 'var(--dl-line)' }}>
-            <div className="flex items-center gap-5 text-center sm:text-left min-w-0">
-              <div className="dl-medallion w-16 h-16 lg:w-20 lg:h-20 shrink-0">
-                <Trophy className="w-8 h-8 lg:w-10 lg:h-10" />
-              </div>
-              <div className="min-w-0">
-                <span className="dl-eyebrow" style={{ color: 'var(--dl-accent)' }}>
-                  {levelLabel(activeScope?.drawLevel || activeLevel)} Level &middot; Lucky Draw
-                </span>
-                <h1 className="dl-display dl-gold-text uppercase mt-1" style={{ fontSize: 'clamp(32px, 3.4vw, 56px)' }}>
-                  WINNERS DECLARED
-                </h1>
-                {(activeScope?.drawLevel || activeLevel) === 'BSM' && revealScopeText(activeScope?.scopeName) ? (
-                  /* Silver draw: the location first (always fully visible), then the Silver names (truncated) */
-                  <p
-                    data-testid="winners-location-line"
-                    className="mt-1.5 font-semibold flex items-baseline justify-center sm:justify-start gap-2 min-w-0"
-                    style={{ fontSize: 'var(--dl-fs-md)', color: 'var(--dl-text-md)' }}
-                  >
-                    <span data-testid="winners-location-name" className="shrink-0 whitespace-nowrap" style={{ color: '#fff', fontWeight: 800 }}>
-                      <span aria-hidden="true">📍 </span>
-                      {revealScopeText(activeScope?.scopeName)}
-                    </span>
-                    {activeScope?.bsmName && (
-                      <span data-testid="winners-silver-names" className="min-w-0 truncate" title={`${levelLabel('BSM')}: ${activeScope.bsmName}`}>
-                        &middot; {levelLabel('BSM')}: {activeScope.bsmName}
-                      </span>
-                    )}
-                  </p>
-                ) : activeScope?.bsmName ? (
-                  <p className="mt-1.5 font-semibold truncate" style={{ fontSize: 'var(--dl-fs-md)', color: 'var(--dl-text-md)' }} title={activeScope.bsmName}>
-                    {levelLabel('BSM')}: {activeScope.bsmName}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="dl-panel px-7 py-4 text-center shrink-0" style={{ boxShadow: 'var(--dl-shadow-accent)' }}>
-              <span className="dl-eyebrow block">Total Gifts Declared</span>
-              <span className="dl-num block mt-1" style={{ fontSize: 'clamp(32px, 3vw, 48px)', color: 'var(--dl-text-hi)' }}>
-                <span style={{ color: 'var(--dl-accent)' }}>{totalDeclared}</span>
-                <span style={{ color: 'var(--dl-text-lo)' }}> / </span>
-                {totalAllocated}
-              </span>
-            </div>
-          </div>
-
-          {/* Complete Winners List Grid — Readable from a Distance */}
-          <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 sm:px-8 lg:px-12 py-5">
-            <div className={winnerGridClass}>
-              {winnersList.map((w: any, idx: number) => (
-                <div
-                  key={w.id || `${w.coupon_id}-${idx}`}
-                  data-testid={isFeaturedWinnerDraw ? 'featured-winner-card' : undefined}
-                  className={`winner-card dl-card dl-winner-card dl-enter w-full min-w-0 h-full px-5 py-4 lg:px-6 flex flex-col gap-2.5${isFeaturedWinnerDraw ? ' dl-winner-card--featured' : ''}`}
-                  style={{ ['--dl-delay' as any]: `${Math.min(idx, 24) * 40}ms` }}
-                >
-                  {/* Winner # */}
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <span className="dl-badge dl-badge-accent shrink-0">
-                      WINNER #{idx + 1}
-                    </span>
-                  </div>
-
-                  {/* Customer Name (largest text on the card) + Loan No */}
-                  <div className="min-w-0 w-full space-y-1.5">
-                    <h2
-                      className="dl-winner-name whitespace-normal"
-                      style={{ wordBreak: 'normal', overflowWrap: 'anywhere' }}
-                      title={w.customer_name || undefined}
-                    >
-                      {w.customer_name || 'Dhanlakshmi Customer'}
-                    </h2>
-
-                    <div
-                      className="flex items-center gap-2 font-semibold min-w-0"
-                      style={{ fontSize: 'var(--dl-fs-sm)', color: 'var(--dl-text-md)' }}
-                      data-testid="winner-card-loan"
-                    >
-                      <FileText className="w-4 h-4 shrink-0" style={{ color: 'var(--dl-gold-400)' }} />
-                      <span className="truncate dl-mono" title={getWinnerLoanNumber(w) || undefined}>
-                        Loan No: {getWinnerLoanNumber(w) || 'Not Available'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Prize */}
-                  <div
-                    className="flex items-center gap-2.5 px-3.5 py-2 min-w-0"
-                    style={{ borderRadius: 'var(--dl-radius-md)', background: 'var(--dl-accent-soft)', border: '1px solid var(--dl-line)' }}
-                  >
-                    <Gift className="w-5 h-5 shrink-0" style={{ color: 'var(--dl-gold-300)' }} />
-                    <span className="dl-display truncate" style={{ fontSize: 'var(--dl-fs-md)', fontWeight: 800, color: 'var(--dl-gold-200)' }} title={w.prize_name || activePrizeName || undefined}>
-                      {w.prize_name || activePrizeName}
-                    </span>
-                  </div>
-
-                  {/* Retailer + Coupon */}
-                  <div
-                    className="mt-auto pt-2.5 border-t dl-divider flex items-center justify-between gap-3 min-w-0"
-                    style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-text-lo)' }}
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <Store className="w-4 h-4 shrink-0" />
-                      <span className="truncate" title={w.shop_name || undefined}>{w.shop_name || '—'}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 min-w-0 shrink-0 max-w-[50%]" title={w.coupon_id}>
-                      <Ticket className="w-4 h-4 shrink-0" style={{ color: 'var(--dl-gold-400)' }} />
-                      <span className="truncate dl-mono font-semibold" style={{ color: 'var(--dl-text-md)' }}>{w.coupon_id}</span>
-                    </div>
-                  </div>
-
-                  {isTharPrize && w.loan_number && (
-                    <div className="pt-2 border-t dl-divider dl-mono" style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-gold-200)' }}>
-                      Official Loan No: <strong style={{ color: 'var(--dl-text-hi)' }}>{w.loan_number}</strong>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-        </div>
-      ) : stage === 'WHEEL_READY' && activeBatch && !activeBatch.isCompleted ? (
-        /* VIEW B: CLEAN WHEEL-ONLY STAGE (CENTERED WHEEL + ONE CLEAR DRAW BUTTON) */
-        <main
-          id="wheel-only-stage"
-          ref={wheelStageElRef}
-          className="dl-screen-content min-h-0 flex flex-col items-center justify-center px-4 py-2 overflow-hidden"
-        >
+        stage === 'WINNERS_SCREEN' && activeBatch?.isCompleted ? (
           <div
-            ref={wheelContentElRef}
-            className="flex flex-col items-center justify-center w-full max-w-4xl"
+            id="fullscreen-winners-page"
+            className={`dl-screen-content min-h-0 flex flex-col${prizeVideoActive ? ' dl-winners-on-video' : ''}`}
+            data-prize-video={prizeVideoActive ? winnersVideo?.src : undefined}
           >
-            {isFollowerBatch && (
-              <div
-                data-testid="remote-draw-banner"
-                className="mb-3 px-4 py-1.5 rounded-full flex items-center gap-2 font-bold uppercase tracking-wider shrink-0"
-                style={{
-                  fontSize: 'var(--dl-fs-xs)',
-                  background: 'rgba(212,175,55,0.16)',
-                  border: '1px solid rgba(212,175,55,0.55)',
-                  color: 'var(--dl-gold-200)'
-                }}
-              >
-                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                <span>Draw in progress &mdash; {activeScope?.scopeName}</span>
+            {/* Celebration Header */}
+            <div className="shrink-0 px-6 lg:px-12 pt-5 pb-4 flex flex-col sm:flex-row items-center justify-between gap-5 border-b" style={{ borderColor: 'var(--dl-line)' }}>
+              <div className="flex items-center gap-5 text-center sm:text-left min-w-0">
+                <div className="dl-medallion w-16 h-16 lg:w-20 lg:h-20 shrink-0">
+                  <Trophy className="w-8 h-8 lg:w-10 lg:h-10" />
+                </div>
+                <div className="min-w-0">
+                  <span className="dl-eyebrow" style={{ color: 'var(--dl-accent)' }}>
+                    {levelLabel(activeScope?.drawLevel || activeLevel)} Level &middot; Lucky Draw
+                  </span>
+                  <h1 className="dl-display dl-gold-text uppercase mt-1" style={{ fontSize: 'clamp(32px, 3.4vw, 56px)' }}>
+                    WINNERS DECLARED
+                  </h1>
+                  {(activeScope?.drawLevel || activeLevel) === 'BSM' && revealScopeText(activeScope?.scopeName) ? (
+                    /* Silver draw: the location first (always fully visible), then the Silver names (truncated) */
+                    <p
+                      data-testid="winners-location-line"
+                      className="mt-1.5 font-semibold flex items-baseline justify-center sm:justify-start gap-2 min-w-0"
+                      style={{ fontSize: 'var(--dl-fs-md)', color: 'var(--dl-text-md)' }}
+                    >
+                      <span data-testid="winners-location-name" className="shrink-0 whitespace-nowrap" style={{ color: '#fff', fontWeight: 800 }}>
+                        <span aria-hidden="true">📍 </span>
+                        {revealScopeText(activeScope?.scopeName)}
+                      </span>
+                      {activeScope?.bsmName && (
+                        <span data-testid="winners-silver-names" className="min-w-0 truncate" title={`${levelLabel('BSM')}: ${activeScope.bsmName}`}>
+                          &middot; {levelLabel('BSM')}: {activeScope.bsmName}
+                        </span>
+                      )}
+                    </p>
+                  ) : activeScope?.bsmName ? (
+                    <p className="mt-1.5 font-semibold truncate" style={{ fontSize: 'var(--dl-fs-md)', color: 'var(--dl-text-md)' }} title={activeScope.bsmName}>
+                      {levelLabel('BSM')}: {activeScope.bsmName}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="dl-panel px-7 py-4 text-center shrink-0" style={{ boxShadow: 'var(--dl-shadow-accent)' }}>
+                <span className="dl-eyebrow block">Total Gifts Declared</span>
+                <span className="dl-num block mt-1" style={{ fontSize: 'clamp(32px, 3vw, 48px)', color: 'var(--dl-text-hi)' }}>
+                  <span style={{ color: 'var(--dl-accent)' }}>{totalDeclared}</span>
+                  <span style={{ color: 'var(--dl-text-lo)' }}> / </span>
+                  {totalAllocated}
+                </span>
+              </div>
+            </div>
+
+            {/* Complete Winners List Grid — Readable from a Distance */}
+            <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 sm:px-8 lg:px-12 py-5">
+              <div className={winnerGridClass}>
+                {winnersList.map((w: any, idx: number) => (
+                  <div
+                    key={w.id || `${w.coupon_id}-${idx}`}
+                    data-testid={isFeaturedWinnerDraw ? 'featured-winner-card' : undefined}
+                    className={`winner-card dl-card dl-winner-card dl-enter w-full min-w-0 h-full px-5 py-4 lg:px-6 flex flex-col gap-2.5${isFeaturedWinnerDraw ? ' dl-winner-card--featured' : ''}`}
+                    style={{ ['--dl-delay' as any]: `${Math.min(idx, 24) * 40}ms` }}
+                  >
+                    {/* Winner # */}
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="dl-badge dl-badge-accent shrink-0">
+                        WINNER #{idx + 1}
+                      </span>
+                    </div>
+
+                    {/* Customer Name (largest text on the card) + Loan No */}
+                    <div className="min-w-0 w-full space-y-1.5">
+                      <h2
+                        className="dl-winner-name whitespace-normal"
+                        style={{ wordBreak: 'normal', overflowWrap: 'anywhere' }}
+                        title={w.customer_name || undefined}
+                      >
+                        {w.customer_name || 'Dhanlakshmi Customer'}
+                      </h2>
+
+                      <div
+                        className="flex items-center gap-2 font-semibold min-w-0"
+                        style={{ fontSize: 'var(--dl-fs-sm)', color: 'var(--dl-text-md)' }}
+                        data-testid="winner-card-loan"
+                      >
+                        <FileText className="w-4 h-4 shrink-0" style={{ color: 'var(--dl-gold-400)' }} />
+                        <span className="truncate dl-mono" title={getWinnerLoanNumber(w) || undefined}>
+                          Loan No: {getWinnerLoanNumber(w) || 'Not Available'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Prize */}
+                    <div
+                      className="flex items-center gap-2.5 px-3.5 py-2 min-w-0"
+                      style={{ borderRadius: 'var(--dl-radius-md)', background: 'var(--dl-accent-soft)', border: '1px solid var(--dl-line)' }}
+                    >
+                      <Gift className="w-5 h-5 shrink-0" style={{ color: 'var(--dl-gold-300)' }} />
+                      <span className="dl-display truncate" style={{ fontSize: 'var(--dl-fs-md)', fontWeight: 800, color: 'var(--dl-gold-200)' }} title={w.prize_name || activePrizeName || undefined}>
+                        {w.prize_name || activePrizeName}
+                      </span>
+                    </div>
+
+                    {/* Retailer + Coupon */}
+                    <div
+                      className="mt-auto pt-2.5 border-t dl-divider flex items-center justify-between gap-3 min-w-0"
+                      style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-text-lo)' }}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Store className="w-4 h-4 shrink-0" />
+                        <span className="truncate" title={w.shop_name || undefined}>{w.shop_name || '—'}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 min-w-0 shrink-0 max-w-[50%]" title={w.coupon_id}>
+                        <Ticket className="w-4 h-4 shrink-0" style={{ color: 'var(--dl-gold-400)' }} />
+                        <span className="truncate dl-mono font-semibold" style={{ color: 'var(--dl-text-md)' }}>{w.coupon_id}</span>
+                      </div>
+                    </div>
+
+                    {isTharPrize && w.loan_number && (
+                      <div className="pt-2 border-t dl-divider dl-mono" style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-gold-200)' }}>
+                        Official Loan No: <strong style={{ color: 'var(--dl-text-hi)' }}>{w.loan_number}</strong>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+          </div>
+        ) : stage === 'WHEEL_READY' && activeBatch && !activeBatch.isCompleted ? (
+          /* VIEW B: CLEAN WHEEL-ONLY STAGE (CENTERED WHEEL + ONE CLEAR DRAW BUTTON) */
+          <main
+            id="wheel-only-stage"
+            ref={wheelStageElRef}
+            className="dl-screen-content min-h-0 flex flex-col items-center justify-center px-4 py-2 overflow-hidden"
+          >
+            <div
+              ref={wheelContentElRef}
+              className="flex flex-col items-center justify-center w-full max-w-[1440px]"
+            >
+              {isFollowerBatch && (
+                <div
+                  data-testid="remote-draw-banner"
+                  className="mb-3 px-4 py-1.5 rounded-full flex items-center gap-2 font-bold uppercase tracking-wider shrink-0"
+                  style={{
+                    fontSize: 'var(--dl-fs-xs)',
+                    background: 'rgba(212,175,55,0.16)',
+                    border: '1px solid rgba(212,175,55,0.55)',
+                    color: 'var(--dl-gold-200)'
+                  }}
+                >
+                  <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                  <span>Draw in progress &mdash; {activeScope?.scopeName}</span>
+                </div>
+              )}
+              {/* Level line. The location name is shown once: in the header, or here on phones (header too narrow). */}
+              <div className="text-center mb-2 shrink-0 max-w-full">
+                <span className="dl-eyebrow" style={{ color: 'var(--dl-accent)' }}>
+                  {levelLabel(activeScope?.drawLevel || activeLevel)} Level &middot; Lucky Draw &middot; {countNoun(activeBatch.totalWinnersCount, 'Gift', 'Gifts')}
+                </span>
+                {activeScope?.scopeName && (
+                  <span className="sm:hidden block mt-1 dl-display truncate" style={{ fontSize: 'var(--dl-fs-md)', fontWeight: 800, color: 'var(--dl-text-hi)' }} title={activeScope.scopeName}>
+                    {activeScope.scopeName}
+                  </span>
+                )}
+              </div>
+              <SpinWheel
+                segments={wheelSegments}
+                giftCount={activeBatch?.totalWinnersCount}
+                winningIndex={winningIndex}
+                isSpinning={isSpinning}
+                onSpinEnd={handleSpinEnd}
+                prizeName={activePrizeName}
+                size={wheelSize}
+                wheelSymmetric={wheelSymmetric}
+                spinDurationMs={getSpinDurationMs(activeScope?.drawLevel || activeLevel)}
+                spinStartedAtLocalMs={spinStartedAtLocalMs}
+                variant="broadcast"
+                showSlotMachine={isTharPrize}
+                showFullLoanNumbers={isTharPrize}
+                winningLoanNumber={
+                  isTharPrize
+                    ? activeBatch?.currentWinner?.loan_number || activeBatch?.currentWinner?.coupon_id || null
+                    : null
+                }
+                winnerCustomerName={isTharPrize ? activeBatch?.currentWinner?.customer_name || null : null}
+              />
+
+            </div>
+          </main>
+        ) : (
+          /* VIEW C: INTERMEDIATE SELECTING_LOCATION STATE (NO WHEEL, NO DRAW BUTTON, NO STALE DATA) */
+          <main
+            id="selecting-location-stage"
+            className="dl-screen-content min-h-0 flex flex-col items-center justify-center px-4 py-2 overflow-hidden"
+          >
+            {(statusLoading || loadingNext) && !showLocationPopup && (
+              <div className="w-full max-w-2xl flex flex-col items-center gap-4" aria-busy="true">
+                <div className="dl-skeleton w-full h-12" style={{ borderRadius: 'var(--dl-radius-pill)' }} />
+                <div className="dl-skeleton w-full h-24" />
+                <div className="dl-skeleton w-full h-16" />
+                <span className="dl-eyebrow" style={{ color: 'var(--dl-gold-300)' }}>
+                  Loading Available {activeLevel === 'BSM' ? 'Locations' : `${levelLabel(activeLevel)} Scopes`}...
+                </span>
               </div>
             )}
-            {/* Level line. The location name is shown once: in the header, or here on phones (header too narrow). */}
-            <div className="text-center mb-2 shrink-0 max-w-full">
-              <span className="dl-eyebrow" style={{ color: 'var(--dl-accent)' }}>
-                {levelLabel(activeScope?.drawLevel || activeLevel)} Level &middot; Lucky Draw &middot; {countNoun(activeBatch.totalWinnersCount, 'Gift', 'Gifts')}
-              </span>
-              {activeScope?.scopeName && (
-                <span className="sm:hidden block mt-1 dl-display truncate" style={{ fontSize: 'var(--dl-fs-md)', fontWeight: 800, color: 'var(--dl-text-hi)' }} title={activeScope.scopeName}>
-                  {activeScope.scopeName}
-                </span>
-              )}
-            </div>
-            <SpinWheel
-              segments={wheelSegments}
-              giftCount={activeBatch?.totalWinnersCount}
-              winningIndex={winningIndex}
-              isSpinning={isSpinning}
-              onSpinEnd={handleSpinEnd}
-              prizeName={activePrizeName}
-              size={wheelSize}
-              spinDurationMs={getSpinDurationMs(activeScope?.drawLevel || activeLevel)}
-              spinStartedAtLocalMs={spinStartedAtLocalMs}
-              variant="broadcast"
-              showSlotMachine={isTharPrize}
-              showFullLoanNumbers={isTharPrize}
-              winningLoanNumber={
-                isTharPrize
-                  ? activeBatch?.currentWinner?.loan_number || activeBatch?.currentWinner?.coupon_id || null
-                  : null
-              }
-              winnerCustomerName={isTharPrize ? activeBatch?.currentWinner?.customer_name || null : null}
-            />
-
-          </div>
-        </main>
-      ) : (
-        /* VIEW C: INTERMEDIATE SELECTING_LOCATION STATE (NO WHEEL, NO DRAW BUTTON, NO STALE DATA) */
-        <main
-          id="selecting-location-stage"
-          className="dl-screen-content min-h-0 flex flex-col items-center justify-center px-4 py-2 overflow-hidden"
-        >
-          {(statusLoading || loadingNext) && !showLocationPopup && (
-            <div className="w-full max-w-2xl flex flex-col items-center gap-4" aria-busy="true">
-              <div className="dl-skeleton w-full h-12" style={{ borderRadius: 'var(--dl-radius-pill)' }} />
-              <div className="dl-skeleton w-full h-24" />
-              <div className="dl-skeleton w-full h-16" />
-              <span className="dl-eyebrow" style={{ color: 'var(--dl-gold-300)' }}>
-                Loading Available {activeLevel === 'BSM' ? 'Locations' : `${levelLabel(activeLevel)} Scopes`}...
-              </span>
-            </div>
-          )}
-        </main>
-      )}
+          </main>
+        )}
 
       {/* Bottom action bar (3rd grid row): NEXT on the winners screen, DRAW on the wheel screen */}
       {revealMode ? null : stage === 'WINNERS_SCREEN' && activeBatch?.isCompleted ? (
@@ -2651,14 +2653,14 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                 )}
 
                 {statusLoading ? (
-                    <div className="space-y-3 py-2 min-h-0 overflow-y-auto" aria-busy="true">
-                      <div className="dl-skeleton h-4 w-56" />
-                      <div className="dl-skeleton h-12 w-full" />
-                      <div className="dl-skeleton h-28 w-full" />
-                      <span className="dl-eyebrow block text-center pt-1">Loading eligible {levelLabel(activeLevel)} scopes...</span>
-                    </div>
-                  ) : pendingItems.length > 0 ? (
-                    <>
+                  <div className="space-y-3 py-2 min-h-0 overflow-y-auto" aria-busy="true">
+                    <div className="dl-skeleton h-4 w-56" />
+                    <div className="dl-skeleton h-12 w-full" />
+                    <div className="dl-skeleton h-28 w-full" />
+                    <span className="dl-eyebrow block text-center pt-1">Loading eligible {levelLabel(activeLevel)} scopes...</span>
+                  </div>
+                ) : pendingItems.length > 0 ? (
+                  <>
                     <div className="dl-modal-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-5">
                       <div>
                         <label className="dl-eyebrow block mb-2.5" style={{ color: 'var(--dl-gold-300)', letterSpacing: '0.16em' }}>
@@ -2666,246 +2668,246 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                             ? 'Available Locations (Pending Gifts)'
                             : `Available ${levelLabel(activeLevel)} Draw Scopes`}
                         </label>
-                      <select
-                        value={selectedItem ? getIdForLevelItem(selectedItem, activeLevel) : ''}
-                        onChange={(e) => {
-                          setSelectedScopeId(e.target.value);
-                          setErrorMessage('');
-                        }}
-                        className="dl-select"
-                      >
-                        {!selectedItem && <option value="" disabled>Select a draw…</option>}
-                        {dropdownItems.map((item) => {
-                          const id = getIdForLevelItem(item, activeLevel);
-                          const name = getNameForLevelItem(item, activeLevel);
-                          // Diamond name ("Diamond — Sandip Karale"); Diamond items already carry it in their own name
-                          const zsmTag = item.zsm_name && activeLevel !== 'ZSM' ? ` — ${item.zsm_name}` : '';
-                          const bsmTag = activeLevel === 'BSM' && item.bsm_name ? ` — ${levelLabel('BSM')}: ${item.bsm_name}` : '';
-                          const allocTag = !item.is_completed && item.allocation_missing ? ' — allocation missing' : '';
-                          const locked = !item.is_completed && !isDrawableItem(item);
-                          const lockTag = locked ? ` ${lockedOptionNote(item)}` : '';
-                          const prog = item.is_completed
-                            ? ` — Completed (${countNoun(item.total_gifts, 'Gift', 'Gifts')})`
-                            : isInterruptedItem(item, liveBatchId)
-                              ? ' — Interrupted — resume'
-                            : item.active_batch
-                              ? ` [In Progress: ${item.active_batch.revealed_winners_count}/${item.active_batch.total_winners_count} Declared]`
-                              : ` — ${countNoun(item.total_gifts, 'Gift', 'Gifts')}`;
-                          return (
-                            <option key={id} value={id} disabled={Boolean(item.is_completed) || locked}>
-                              {locked ? '🔒 ' : ''}
-                              {name}
-                              {zsmTag}
-                              {bsmTag} — {countNoun(item.customer_assigned_coupons, 'Coupon', 'Coupons')}
-                              {prog}
-                              {allocTag}
-                              {lockTag}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </div>
+                        <select
+                          value={selectedItem ? getIdForLevelItem(selectedItem, activeLevel) : ''}
+                          onChange={(e) => {
+                            setSelectedScopeId(e.target.value);
+                            setErrorMessage('');
+                          }}
+                          className="dl-select"
+                        >
+                          {!selectedItem && <option value="" disabled>Select a draw…</option>}
+                          {dropdownItems.map((item) => {
+                            const id = getIdForLevelItem(item, activeLevel);
+                            const name = getNameForLevelItem(item, activeLevel);
+                            // Diamond name ("Diamond — Sandip Karale"); Diamond items already carry it in their own name
+                            const zsmTag = item.zsm_name && activeLevel !== 'ZSM' ? ` — ${item.zsm_name}` : '';
+                            const bsmTag = activeLevel === 'BSM' && item.bsm_name ? ` — ${levelLabel('BSM')}: ${item.bsm_name}` : '';
+                            const allocTag = !item.is_completed && item.allocation_missing ? ' — allocation missing' : '';
+                            const locked = !item.is_completed && !isDrawableItem(item);
+                            const lockTag = locked ? ` ${lockedOptionNote(item)}` : '';
+                            const prog = item.is_completed
+                              ? ` — Completed (${countNoun(item.total_gifts, 'Gift', 'Gifts')})`
+                              : isInterruptedItem(item, liveBatchId)
+                                ? ' — Interrupted — resume'
+                                : item.active_batch
+                                  ? ` [In Progress: ${item.active_batch.revealed_winners_count}/${item.active_batch.total_winners_count} Declared]`
+                                  : ` — ${countNoun(item.total_gifts, 'Gift', 'Gifts')}`;
+                            return (
+                              <option key={id} value={id} disabled={Boolean(item.is_completed) || locked}>
+                                {locked ? '🔒 ' : ''}
+                                {name}
+                                {zsmTag}
+                                {bsmTag} — {countNoun(item.customer_assigned_coupons, 'Coupon', 'Coupons')}
+                                {prog}
+                                {allocTag}
+                                {lockTag}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
 
-                    {selectedItem && (
-                      <div className="dl-card p-5 space-y-4" style={{ boxShadow: 'var(--dl-shadow-accent)' }}>
-                        <div className="flex items-center justify-between gap-4">
-                          <div className="min-w-0">
-                            <span className="dl-eyebrow block">Selected</span>
-                            <strong className="dl-display block truncate mt-1" style={{ fontSize: 'var(--dl-fs-lg)', fontWeight: 800 }} title={getNameForLevelItem(selectedItem, activeLevel)}>
-                              {getNameForLevelItem(selectedItem, activeLevel)}
-                            </strong>
+                      {selectedItem && (
+                        <div className="dl-card p-5 space-y-4" style={{ boxShadow: 'var(--dl-shadow-accent)' }}>
+                          <div className="flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                              <span className="dl-eyebrow block">Selected</span>
+                              <strong className="dl-display block truncate mt-1" style={{ fontSize: 'var(--dl-fs-lg)', fontWeight: 800 }} title={getNameForLevelItem(selectedItem, activeLevel)}>
+                                {getNameForLevelItem(selectedItem, activeLevel)}
+                              </strong>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="dl-num block" style={{ fontSize: 'var(--dl-fs-2xl)', color: 'var(--dl-accent)', lineHeight: 1 }}>
+                                {selectedItem.total_gifts}
+                              </span>
+                              <span className="dl-eyebrow">Total Gifts</span>
+                            </div>
                           </div>
-                          <div className="text-right shrink-0">
-                            <span className="dl-num block" style={{ fontSize: 'var(--dl-fs-2xl)', color: 'var(--dl-accent)', lineHeight: 1 }}>
-                              {selectedItem.total_gifts}
-                            </span>
-                            <span className="dl-eyebrow">Total Gifts</span>
-                          </div>
-                        </div>
 
-                        {selectedIsInterrupted && !selectedIsLocked && (
-                          <div
-                            data-testid="selected-draw-interrupted"
-                            role="status"
-                            className="flex items-start gap-2 rounded-lg px-3 py-2 font-semibold w-full min-w-0"
-                            style={{ fontSize: 'var(--dl-fs-sm)', color: 'var(--dl-gold-200)', border: '1px solid var(--dl-line-strong)', background: 'rgba(212,175,55,0.10)' }}
-                          >
-                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                            <span className="min-w-0 flex-1" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.4 }}>
-                              Interrupted &mdash; resume. This draw was started but not finished. Its winners are saved: Resume shows them (nothing is drawn again).
-                            </span>
-                          </div>
-                        )}
-
-                        {selectedIsLocked && (
-                          <div
-                            data-testid="selected-draw-locked"
-                            role="status"
-                            className="flex items-start gap-2 rounded-lg px-3 py-2 font-semibold w-full min-w-0"
-                            style={{ fontSize: 'var(--dl-fs-sm)', color: 'var(--dl-gold-200)', border: '1px solid var(--dl-line-strong)', background: 'rgba(212,175,55,0.10)' }}
-                          >
-                            <Lock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                            <span className="min-w-0 flex-1" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.4 }}>
-                              {selectedItem.lock_reason || 'Locked: opens after both 116-prize draws are completed.'}
-                            </span>
-                          </div>
-                        )}
-
-                        {!selectedIsLocked && prizesLoading && (
-                          <div
-                            data-testid="gifts-loading"
-                            role="status"
-                            className="pt-4 border-t dl-divider flex items-center gap-2 font-semibold"
-                            style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-text-lo)' }}
-                          >
-                            <RotateCw className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-                            <span>Loading gifts…</span>
-                          </div>
-                        )}
-                        {!selectedIsLocked && prizesFailed && (
-                          <div
-                            data-testid="gifts-load-failed"
-                            role="alert"
-                            className="pt-4 border-t dl-divider flex items-center justify-between gap-3 font-semibold"
-                            style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-danger)' }}
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                              <span className="min-w-0" title={prizesForSelection.error || undefined}>Couldn&rsquo;t load gifts</span>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setPrizesReloadNonce((n) => n + 1)}
-                              data-testid="gifts-retry"
-                              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-bold shrink-0 cursor-pointer"
-                              style={{ color: 'var(--dl-gold-300)', border: '1px solid var(--dl-gold-300)' }}
+                          {selectedIsInterrupted && !selectedIsLocked && (
+                            <div
+                              data-testid="selected-draw-interrupted"
+                              role="status"
+                              className="flex items-start gap-2 rounded-lg px-3 py-2 font-semibold w-full min-w-0"
+                              style={{ fontSize: 'var(--dl-fs-sm)', color: 'var(--dl-gold-200)', border: '1px solid var(--dl-line-strong)', background: 'rgba(212,175,55,0.10)' }}
                             >
-                              <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-                              Retry
-                            </button>
-                          </div>
-                        )}
-                        {popupPrizesPreview.length > 0 && (
-                          <div className="space-y-3 pt-4 border-t dl-divider" data-testid="gifts-panel">
-                            <div className="flex flex-wrap gap-2">
-                              {sortByPrizeDisplay(popupPrizesPreview, (p: any) => ({ name: p.name, id: p.prize_id ?? p.id })).slice(0, 8).map((p: any, i: number) => {
-                                const rem = Number(p.remaining_quantity ?? p.available_quantity ?? 0);
-                                const needQty = Number(p.quantity || 1);
-                                const isShort = !selectedIsResume && (Boolean(p.missing_allocation) || rem < needQty);
-                                return (
-                                  <span
-                                    key={i}
-                                    className="inline-flex items-center gap-2 pl-3 pr-1.5 py-1 font-semibold max-w-full min-w-0"
-                                    title={p.name}
-                                    style={{
-                                      fontSize: 'var(--dl-fs-xs)',
-                                      borderRadius: 'var(--dl-radius-pill)',
-                                      background: isShort ? 'var(--dl-danger-soft)' : 'rgba(255,255,255,0.04)',
-                                      border: `1px solid ${isShort ? 'rgba(243,145,145,0.45)' : 'var(--dl-line)'}`,
-                                      color: isShort ? 'var(--dl-danger)' : 'var(--dl-gold-200)',
-                                    }}
-                                  >
-                                    <Gift className="w-4 h-4 shrink-0" />
-                                    <span className="truncate min-w-0">{p.name}</span>
+                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                              <span className="min-w-0 flex-1" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.4 }}>
+                                Interrupted &mdash; resume. This draw was started but not finished. Its winners are saved: Resume shows them (nothing is drawn again).
+                              </span>
+                            </div>
+                          )}
+
+                          {selectedIsLocked && (
+                            <div
+                              data-testid="selected-draw-locked"
+                              role="status"
+                              className="flex items-start gap-2 rounded-lg px-3 py-2 font-semibold w-full min-w-0"
+                              style={{ fontSize: 'var(--dl-fs-sm)', color: 'var(--dl-gold-200)', border: '1px solid var(--dl-line-strong)', background: 'rgba(212,175,55,0.10)' }}
+                            >
+                              <Lock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                              <span className="min-w-0 flex-1" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.4 }}>
+                                {selectedItem.lock_reason || 'Locked: opens after both 116-prize draws are completed.'}
+                              </span>
+                            </div>
+                          )}
+
+                          {!selectedIsLocked && prizesLoading && (
+                            <div
+                              data-testid="gifts-loading"
+                              role="status"
+                              className="pt-4 border-t dl-divider flex items-center gap-2 font-semibold"
+                              style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-text-lo)' }}
+                            >
+                              <RotateCw className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                              <span>Loading gifts…</span>
+                            </div>
+                          )}
+                          {!selectedIsLocked && prizesFailed && (
+                            <div
+                              data-testid="gifts-load-failed"
+                              role="alert"
+                              className="pt-4 border-t dl-divider flex items-center justify-between gap-3 font-semibold"
+                              style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-danger)' }}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span className="min-w-0" title={prizesForSelection.error || undefined}>Couldn&rsquo;t load gifts</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setPrizesReloadNonce((n) => n + 1)}
+                                data-testid="gifts-retry"
+                                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-bold shrink-0 cursor-pointer"
+                                style={{ color: 'var(--dl-gold-300)', border: '1px solid var(--dl-gold-300)' }}
+                              >
+                                <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+                                Retry
+                              </button>
+                            </div>
+                          )}
+                          {popupPrizesPreview.length > 0 && (
+                            <div className="space-y-3 pt-4 border-t dl-divider" data-testid="gifts-panel">
+                              <div className="flex flex-wrap gap-2">
+                                {sortByPrizeDisplay(popupPrizesPreview, (p: any) => ({ name: p.name, id: p.prize_id ?? p.id })).slice(0, 8).map((p: any, i: number) => {
+                                  const rem = Number(p.remaining_quantity ?? p.available_quantity ?? 0);
+                                  const needQty = Number(p.quantity || 1);
+                                  const isShort = !selectedIsResume && (Boolean(p.missing_allocation) || rem < needQty);
+                                  return (
                                     <span
-                                      className="dl-num px-2 py-0.5"
-                                      style={{ fontSize: 'var(--dl-fs-2xs)', borderRadius: 'var(--dl-radius-pill)', background: isShort ? 'rgba(243,145,145,0.18)' : 'var(--dl-accent-soft)', color: isShort ? 'var(--dl-danger)' : 'var(--dl-text-hi)' }}
+                                      key={i}
+                                      className="inline-flex items-center gap-2 pl-3 pr-1.5 py-1 font-semibold max-w-full min-w-0"
+                                      title={p.name}
+                                      style={{
+                                        fontSize: 'var(--dl-fs-xs)',
+                                        borderRadius: 'var(--dl-radius-pill)',
+                                        background: isShort ? 'var(--dl-danger-soft)' : 'rgba(255,255,255,0.04)',
+                                        border: `1px solid ${isShort ? 'rgba(243,145,145,0.45)' : 'var(--dl-line)'}`,
+                                        color: isShort ? 'var(--dl-danger)' : 'var(--dl-gold-200)',
+                                      }}
                                     >
-                                      x{needQty}
-                                      {isShort ? ` (${rem} left)` : ''}
+                                      <Gift className="w-4 h-4 shrink-0" />
+                                      <span className="truncate min-w-0">{p.name}</span>
+                                      <span
+                                        className="dl-num px-2 py-0.5"
+                                        style={{ fontSize: 'var(--dl-fs-2xs)', borderRadius: 'var(--dl-radius-pill)', background: isShort ? 'rgba(243,145,145,0.18)' : 'var(--dl-accent-soft)', color: isShort ? 'var(--dl-danger)' : 'var(--dl-text-hi)' }}
+                                      >
+                                        x{needQty}
+                                        {isShort ? ` (${rem} left)` : ''}
+                                      </span>
                                     </span>
+                                  );
+                                })}
+                                {popupPrizesPreview.length > 8 && (
+                                  <span className="px-2 py-1 font-semibold" style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-text-lo)' }}>
+                                    +{popupPrizesPreview.length - 8} more prizes
                                   </span>
-                                );
-                              })}
-                              {popupPrizesPreview.length > 8 && (
-                                <span className="px-2 py-1 font-semibold" style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-text-lo)' }}>
-                                  +{popupPrizesPreview.length - 8} more prizes
-                                </span>
+                                )}
+                              </div>
+                              {newDrawAllocationError && (
+                                <div className="p-3 flex items-start gap-2.5" style={{ fontSize: 'var(--dl-fs-xs)', borderRadius: 'var(--dl-radius-md)', background: 'var(--dl-danger-soft)', border: '1px solid rgba(243,145,145,0.45)', color: 'var(--dl-danger)' }}>
+                                  <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                                  <span>{newDrawAllocationError}</span>
+                                </div>
                               )}
                             </div>
-                            {newDrawAllocationError && (
-                              <div className="p-3 flex items-start gap-2.5" style={{ fontSize: 'var(--dl-fs-xs)', borderRadius: 'var(--dl-radius-md)', background: 'var(--dl-danger-soft)', border: '1px solid rgba(243,145,145,0.45)', color: 'var(--dl-danger)' }}>
-                                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                                <span>{newDrawAllocationError}</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                          )}
 
-                        {Number(selectedItem?.excluded_no_loan_number_count || 0) > 0 && (
-                          <div className="p-3 flex items-center gap-2.5" style={{ fontSize: 'var(--dl-fs-xs)', borderRadius: 'var(--dl-radius-md)', background: 'rgba(242,194,107,0.1)', border: '1px solid rgba(242,194,107,0.4)', color: 'var(--dl-warning)' }}>
-                            <AlertCircle className="w-5 h-5 shrink-0" />
-                            <span>
-                              Warning: {selectedItem.excluded_no_loan_number_count} customer(s) in this scope are excluded because their loan number is missing.
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {errorMessage && (
-                      <div
-                        role="alert"
-                        className="p-3 flex items-start justify-between gap-2"
-                        style={{ fontSize: 'var(--dl-fs-xs)', borderRadius: 'var(--dl-radius-md)', background: 'var(--dl-danger-soft)', border: '1px solid rgba(243,145,145,0.5)', color: 'var(--dl-danger)' }}
-                      >
-                        <div className="flex items-start gap-2">
-                          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                          <span>{errorMessage}</span>
+                          {Number(selectedItem?.excluded_no_loan_number_count || 0) > 0 && (
+                            <div className="p-3 flex items-center gap-2.5" style={{ fontSize: 'var(--dl-fs-xs)', borderRadius: 'var(--dl-radius-md)', background: 'rgba(242,194,107,0.1)', border: '1px solid rgba(242,194,107,0.4)', color: 'var(--dl-warning)' }}>
+                              <AlertCircle className="w-5 h-5 shrink-0" />
+                              <span>
+                                Warning: {selectedItem.excluded_no_loan_number_count} customer(s) in this scope are excluded because their loan number is missing.
+                              </span>
+                            </div>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setErrorMessage('')}
-                          className="text-red-300 hover:text-white cursor-pointer shrink-0"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                    )}
+                      )}
 
-                    {isRemoteDrawRunning && (
-                      <div
-                        data-testid="modal-remote-draw-banner"
-                        className="dl-alert dl-alert-warning"
-                      >
-                        <AlertCircle className="w-5 h-5 shrink-0" />
-                        <span>Draw in progress &mdash; {activeRemoteDraw?.scopeName}</span>
-                      </div>
-                    )}
+                      {errorMessage && (
+                        <div
+                          role="alert"
+                          className="p-3 flex items-start justify-between gap-2"
+                          style={{ fontSize: 'var(--dl-fs-xs)', borderRadius: 'var(--dl-radius-md)', background: 'var(--dl-danger-soft)', border: '1px solid rgba(243,145,145,0.5)', color: 'var(--dl-danger)' }}
+                        >
+                          <div className="flex items-start gap-2">
+                            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                            <span>{errorMessage}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setErrorMessage('')}
+                            className="text-red-300 hover:text-white cursor-pointer shrink-0"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+
+                      {isRemoteDrawRunning && (
+                        <div
+                          data-testid="modal-remote-draw-banner"
+                          className="dl-alert dl-alert-warning"
+                        >
+                          <AlertCircle className="w-5 h-5 shrink-0" />
+                          <span>Draw in progress &mdash; {activeRemoteDraw?.scopeName}</span>
+                        </div>
+                      )}
                     </div>
 
                     {/* START is hidden (not dimmed) for a locked item, and when nothing can be drawn yet */}
                     {selectedItem && !selectedIsLocked ? (
-                    <button
-                      type="button"
-                      onClick={startingBatch && startSlow ? handleRetryStart : handleStartSelectedDraw}
-                      disabled={(startingBatch && !startSlow) || (!startingBatch && Boolean(startBlockReason))}
-                      data-testid="start-selected-draw"
-                      data-resume={selectedIsInterrupted ? 'true' : undefined}
-                      data-state={startingBatch ? (startSlow ? 'slow' : 'preparing') : startBlockReason ? 'blocked' : 'ready'}
-                      title={startBlockReason || undefined}
-                      className="dl-btn-gold w-full py-4 px-6 shrink-0 cursor-pointer flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
-                      style={{ fontSize: 'var(--dl-fs-md)' }}
-                    >
-                      {startingBatch && startSlow ? (
-                        <>
-                          <RotateCw className="w-6 h-6" />
-                          <span>Taking longer than usual — Retry</span>
-                        </>
-                      ) : startingBatch ? (
-                        <>
-                          <RotateCw className="w-6 h-6 animate-spin" />
-                          <span>Preparing {startingKind || drawKindLabel(activeLevel, selectedItem?.sub_draw)} draw…</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="w-6 h-6" style={{ fill: 'currentColor' }} />
-                          <span className="min-w-0 text-center" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }} title={getNameForLevelItem(selectedItem, activeLevel)}>
-                            {selectedIsInterrupted ? 'RESUME DRAW' : 'START DRAW'} FOR {getNameForLevelItem(selectedItem, activeLevel).toUpperCase()}
-                          </span>
-                        </>
-                      )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={startingBatch && startSlow ? handleRetryStart : handleStartSelectedDraw}
+                        disabled={(startingBatch && !startSlow) || (!startingBatch && Boolean(startBlockReason))}
+                        data-testid="start-selected-draw"
+                        data-resume={selectedIsInterrupted ? 'true' : undefined}
+                        data-state={startingBatch ? (startSlow ? 'slow' : 'preparing') : startBlockReason ? 'blocked' : 'ready'}
+                        title={startBlockReason || undefined}
+                        className="dl-btn-gold w-full py-4 px-6 shrink-0 cursor-pointer flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                        style={{ fontSize: 'var(--dl-fs-md)' }}
+                      >
+                        {startingBatch && startSlow ? (
+                          <>
+                            <RotateCw className="w-6 h-6" />
+                            <span>Taking longer than usual — Retry</span>
+                          </>
+                        ) : startingBatch ? (
+                          <>
+                            <RotateCw className="w-6 h-6 animate-spin" />
+                            <span>Preparing {startingKind || drawKindLabel(activeLevel, selectedItem?.sub_draw)} draw…</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-6 h-6" style={{ fill: 'currentColor' }} />
+                            <span className="min-w-0 text-center" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }} title={getNameForLevelItem(selectedItem, activeLevel)}>
+                              {selectedIsInterrupted ? 'RESUME DRAW' : 'START DRAW'} FOR {getNameForLevelItem(selectedItem, activeLevel).toUpperCase()}
+                            </span>
+                          </>
+                        )}
+                      </button>
                     ) : null}
                     {selectedItem && !selectedIsLocked && !startingBatch && startBlockReason && (
                       <p

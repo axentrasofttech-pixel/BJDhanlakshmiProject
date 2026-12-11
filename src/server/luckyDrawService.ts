@@ -37,10 +37,22 @@ import {
   GlobalLoanMapping,
   LoanCandidate
 } from './drawPool';
-import { loadPreviousWinnerSets, isPreviousWinnerRow, sqlLoanKey, type PreviousWinnerSets } from './previousWinners';
+import {
+  loadPreviousWinnerSets,
+  isPreviousWinnerRow,
+  isPreassignedReservedRow,
+  sqlLoanKey,
+  type PreviousWinnerSets,
+} from './previousWinners';
+import {
+  PREASSIGNED_PROOF_ALGORITHM_VERSION,
+  loadActiveReservedSets,
+  getReservedSlotForDraw,
+  type ReservedSlotMatch,
+} from './preassignedPrizesService';
 import { maskMobile } from '../utils/maskMobile';
 import { maskWheelSegments } from '../utils/maskLoanNumber';
-import { getCampaignGateEligibility } from './drawListSnapshot';
+import { getCampaignGateEligibility, invalidateDrawListSnapshot } from './drawListSnapshot';
 import { levelLabel } from '../utils/levelLabels';
 import {
   MAIN_SUB_DRAW,
@@ -534,21 +546,53 @@ export async function verifyDrawBatchProof(
   }
 
   const isV2Loan = proofRow.algorithm_version === LOAN_DRAW_ALGORITHM_VERSION;
-  const recomputed = isV2Loan
-    ? selectLoanWinnersWithProof(
-        (parsedCandidatesRaw || []).map((t) => [String(t[0]), Number(t[1]), String(t[2])] as LoanCandidate),
-        parsedPrizeSlotsRaw || [],
-        proofRow.seed_hex
-      )
-    : selectWinnersWithProof(
-        (parsedCandidatesRaw || []).map((tuple) => ({
-          coupon_id: String(tuple[0]),
-          customer_id: Number(tuple[1]),
-          loan_number: String(tuple[2]),
-        })),
-        parsedPrizeSlotsRaw || [],
-        proofRow.seed_hex
-      );
+  const isPreassignedV1 = proofRow.algorithm_version === PREASSIGNED_PROOF_ALGORITHM_VERSION;
+  const sha256Hex = (s: string) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
+
+  const recomputed = isPreassignedV1
+    ? (() => {
+        const cands: LoanCandidate[] = (parsedCandidatesRaw || []).map((t) => [
+          String(t[0]).trim().toUpperCase(),
+          Number(t[1]),
+          String(t[2]),
+        ]);
+        const slots = (parsedPrizeSlotsRaw || []).map((s: any, i: number) => ({
+          prize_id: Number(s.prize_id),
+          name: String(s.name || ''),
+          tier: Number(s.tier || 0),
+          reveal_order: Number(s.reveal_order ?? i + 1),
+        }));
+        const canonicalWinners = slots.map((slot, i) => ({
+          prize_id: slot.prize_id,
+          loan_number: cands[i]?.[0] || '',
+          customer_id: cands[i]?.[1] || 0,
+          coupon_id: cands[i]?.[2] || '',
+          reveal_order: slot.reveal_order,
+        }));
+        return {
+          proof: {
+            candidate_count: cands.length,
+            candidates_hash: sha256Hex(JSON.stringify(cands)),
+            winners_hash: sha256Hex(JSON.stringify(canonicalWinners)),
+            canonical_winners: canonicalWinners,
+          },
+        };
+      })()
+    : isV2Loan
+      ? selectLoanWinnersWithProof(
+          (parsedCandidatesRaw || []).map((t) => [String(t[0]), Number(t[1]), String(t[2])] as LoanCandidate),
+          parsedPrizeSlotsRaw || [],
+          proofRow.seed_hex
+        )
+      : selectWinnersWithProof(
+          (parsedCandidatesRaw || []).map((tuple) => ({
+            coupon_id: String(tuple[0]),
+            customer_id: Number(tuple[1]),
+            loan_number: String(tuple[2]),
+          })),
+          parsedPrizeSlotsRaw || [],
+          proofRow.seed_hex
+        );
 
   const candidatesCountMatch = Number(proofRow.candidate_count) === recomputed.proof.candidate_count;
   const candidatesHashMatch =
@@ -590,8 +634,9 @@ export async function verifyDrawBatchProof(
 
   const dbCanonicalWinners = (actualRows || []).map((w: any, idx: number) => {
     const lnRaw = w.loan_number !== null && w.loan_number !== undefined ? String(w.loan_number).trim() : '';
-    const ln = isV2Loan ? lnRaw.toUpperCase() : lnRaw;
-    if (isV2Loan) {
+    const useV2Shape = isV2Loan || isPreassignedV1;
+    const ln = useV2Shape ? lnRaw.toUpperCase() : lnRaw;
+    if (useV2Shape) {
       return {
         prize_id: Number(w.prize_id),
         loan_number: ln,
@@ -1159,10 +1204,104 @@ export async function releaseGlobalDrawLock(conn: PoolConnection): Promise<void>
 }
 
 /**
- * Inserts winner rows. A duplicate-key error (uq_winners_customer / coupon_id) is turned into a
- * clear error; the caller's catch then rolls back the WHOLE batch. Never skips a row silently.
+ * Final pre-insert enforcement inside the active DB transaction/lock:
+ * Rejects any attempt to insert a customer, loan_number, or coupon belonging to a RESERVED
+ * preassigned vehicle slot into `winners` unless explicitly authorized for that exact slot.
  */
-export async function insertWinnerRowsOrFail(conn: PoolConnection, sql: string, rows: any[]): Promise<void> {
+export async function assertNoReservedWinnersOnConnection(
+  conn: Pool | PoolConnection,
+  candidateRows: Array<{
+    customer_id: number;
+    coupon_id?: string | null;
+    loan_number?: string | null;
+    preassigned_slot_id?: number | null;
+  }>,
+  allowedPreassignedSlotId: number | null = null
+): Promise<void> {
+  if (!candidateRows || candidateRows.length === 0) return;
+  const reserved = await loadActiveReservedSets(conn);
+  if (
+    reserved.customerIds.size === 0 &&
+    reserved.couponIds.size === 0 &&
+    reserved.loanNumbers.size === 0
+  ) {
+    return;
+  }
+
+  for (const row of candidateRows) {
+    const cid = Number(row.customer_id);
+    const coupon = row.coupon_id ? String(row.coupon_id).trim().toUpperCase() : '';
+    const loan = row.loan_number ? String(row.loan_number).trim().toUpperCase() : '';
+    const isReservedCustomer = cid > 0 && reserved.customerIds.has(cid);
+    const isReservedCoupon = coupon !== '' && reserved.couponIds.has(coupon);
+    const isReservedLoan = loan !== '' && reserved.loanNumbers.has(loan);
+
+    if (!isReservedCustomer && !isReservedCoupon && !isReservedLoan) continue;
+
+    const matchingSlot = reserved.slots.find(
+      (s) => s.customer_id === cid || (loan !== '' && s.loan_number === loan)
+    );
+    const rowSlotId = row.preassigned_slot_id ? Number(row.preassigned_slot_id) : null;
+    const authorized =
+      allowedPreassignedSlotId !== null &&
+      rowSlotId === allowedPreassignedSlotId &&
+      matchingSlot?.id === allowedPreassignedSlotId &&
+      matchingSlot?.customer_id === cid &&
+      (loan === '' || matchingSlot?.loan_number === loan);
+
+    if (!authorized) {
+      const slotDesc = matchingSlot
+        ? `${matchingSlot.prize_key} Slot ${matchingSlot.slot_number} (${matchingSlot.loan_number})`
+        : 'a preassigned vehicle slot';
+      throw new Error(
+        `Draw aborted and rolled back: customer #${cid}${loan ? ` / loan ${loan}` : ''}${coupon ? ` / coupon ${coupon}` : ''} is RESERVED for ${slotDesc} and cannot win a normal draw.`
+      );
+    }
+  }
+}
+
+/**
+ * Inserts winner rows. Runs pre-insert reserved-slot validation AND turns duplicate-key errors
+ * (uq_winners_customer / coupon_id) into a clear error; the caller's catch rolls back the WHOLE batch.
+ */
+export async function insertWinnerRowsOrFail(
+  conn: PoolConnection,
+  sql: string,
+  rows: any[],
+  options?: {
+    allowedPreassignedSlotId?: number | null;
+    checkRows?: Array<{
+      customer_id: number;
+      coupon_id?: string | null;
+      loan_number?: string | null;
+      preassigned_slot_id?: number | null;
+    }>;
+  }
+): Promise<void> {
+  const checkRows =
+    options?.checkRows ||
+    (rows || []).map((r: any) =>
+      Array.isArray(r)
+        ? {
+            customer_id: Number(r[0]),
+            coupon_id: r[2] ? String(r[2]) : null,
+            loan_number: r[7] ? String(r[7]) : null,
+            preassigned_slot_id: r[14] ? Number(r[14]) : null,
+          }
+        : {
+            customer_id: Number(r?.customer_id || 0),
+            coupon_id: r?.coupon_id ? String(r.coupon_id) : null,
+            loan_number: r?.loan_number ? String(r.loan_number) : null,
+            preassigned_slot_id: r?.preassigned_slot_id ? Number(r.preassigned_slot_id) : null,
+          }
+    );
+
+  await assertNoReservedWinnersOnConnection(
+    conn,
+    checkRows,
+    options?.allowedPreassignedSlotId ?? null
+  );
+
   try {
     await conn.query(sql, [rows]);
   } catch (err: any) {
@@ -1770,6 +1909,7 @@ export async function loadScopeLoanPool(
 ): Promise<BuiltPool & { conflicts: Map<string, GlobalLoanMapping>; previouslyExcludedWinners: number }> {
   const conflicts = preloadedConflicts ?? (await loadConflictingLoans(db));
   const winners = preloadedWinners ?? (await loadPreviousWinnerSets(db));
+  const reserved = await loadActiveReservedSets(db);
   const scopeCond = buildScopeCondition(drawLevel, scopeId, zsmId);
   const [allRows]: any = await db.query(
     `SELECT
@@ -1799,7 +1939,7 @@ export async function loadScopeLoanPool(
     if (isPreviousWinnerRow(row, winners)) {
       const key = sqlLoanKey(row.cc_loan_number, row.customer_loan_number);
       if (key) excludedLoanKeys.add(key);
-    } else {
+    } else if (!isPreassignedReservedRow(row, reserved)) {
       rows.push(row);
     }
   }
@@ -2002,7 +2142,10 @@ async function loadScopeAggregatesSql(
   conflicts: Map<string, GlobalLoanMapping>
 ): Promise<ScopeAggregates> {
   // Previous-winner rule applied in code (previousWinners.ts): winner sets loaded once per call
-  const winners = await loadPreviousWinnerSets(pool);
+  const [winners, reserved] = await Promise.all([
+    loadPreviousWinnerSets(pool),
+    loadActiveReservedSets(pool),
+  ]);
 
   // 1. Compute unified participant & coupon counts using buildScopeCondition() across ALL 4 levels
   //    (previously_excluded_winners is added below from the customer-assigned rows)
@@ -2059,6 +2202,9 @@ async function loadScopeAggregatesSql(
       }
       continue;
     }
+    if (isPreassignedReservedRow(row, reserved)) {
+      continue;
+    }
     if (!rowsByScope.has(sid)) rowsByScope.set(sid, []);
     rowsByScope.get(sid)!.push(row);
   }
@@ -2091,6 +2237,8 @@ export async function assembleDrawScopes(
   countsByScope: Map<number, any>,
   builtByScope: Map<number, PoolSummary>
 ): Promise<any[]> {
+  const reservedSets = await loadActiveReservedSets(pool);
+
   // 2. Fetch non-reverted batches (ignore REVERTED status cleanly)
   const [allBatches]: any = await pool.query(
     `SELECT batch_id, scope_id, total_winners_count, revealed_winners_count, status, created_at, completed_at
@@ -2292,7 +2440,14 @@ export async function assembleDrawScopes(
     const sid = Number(u.scope_id);
     const counts = countsByScope.get(sid) || {};
     const built = builtByScope.get(sid);
-    const eligible = built ? built.eligible_entries : 0;
+    const hasReservedSlot = reservedSets.slots.some(
+      (s) =>
+        s.draw_level === drawLevel &&
+        s.target_scope_id === sid &&
+        s.sub_draw.toUpperCase() === cfg.subDraw.toUpperCase() &&
+        cfg.gifts.some((g: any) => Number(g?.prize_id) === s.prize_id)
+    );
+    const eligible = (built ? built.eligible_entries : 0) + (hasReservedSlot ? 1 : 0);
     const isCompleted = isBatchFullyCompleted(completedBatch);
 
     const orderLocked = Boolean(cfg.orderLock) && !isCompleted && !activeBatch;
@@ -2457,8 +2612,8 @@ export async function previewDrawScope(
   ]);
 
   const issuedCoupons = Number(counts?.issued_coupons || 0);
-  const eligibleUniqueCustomers = builtPool.entries.length;
-  const totalTickets = eligibleUniqueCustomers;
+  let eligibleUniqueCustomers = builtPool.entries.length;
+  let totalTickets = eligibleUniqueCustomers;
   const excludedNoLoanNumberCount = builtPool.stats.excluded_missing_loan_rows;
   const previouslyExcluded = Number(builtPool.previouslyExcludedWinners || 0);
 
@@ -2609,6 +2764,17 @@ export async function previewDrawScope(
   }
 
   // 6. Block partial draws on every path (eligible unique loan entries < configured gifts)
+  const reservedSlotForPreview = await getReservedSlotForDraw(
+    pool,
+    drawLevel,
+    scopeId,
+    subDraw,
+    (giftBreakdown || []).map((g: any) => Number(g.prize_id))
+  );
+  if (reservedSlotForPreview) {
+    eligibleUniqueCustomers += 1;
+    totalTickets = eligibleUniqueCustomers;
+  }
   let totalGifts = subPlan ? subPlan.total : (ruleCheck.rule?.total_gifts || 0);
   if (isDiamond1 && drawLevel === 'BSM') {
     totalGifts = Math.min(totalGifts, 141);
@@ -2882,9 +3048,35 @@ async function executePoolSelectionAndInsert(
     }
   }
 
-  // Load uniform unique loan_number pool (excludes missing, junk, conflict, and previous winners)
+  // Check if this scope has a RESERVED preassigned vehicle slot (Alto at RSM, Thar at ZSM/THAR)
+  const reservedSlot: ReservedSlotMatch | null = await getReservedSlotForDraw(
+    connection,
+    drawLevel,
+    scopeId,
+    subDraw,
+    prizeIds
+  );
+  if (reservedSlot) {
+    // Re-lock the slot row inside the transaction and verify the customer/loan still hasn't won
+    const [[lockedSlot]]: any = await connection.query(
+      `SELECT id, status FROM preassigned_prize_slots WHERE id = ? FOR UPDATE`,
+      [reservedSlot.slot_id]
+    );
+    if (!lockedSlot || lockedSlot.status !== 'RESERVED') {
+      throw new Error(`Preassigned slot ${reservedSlot.prize_key} Slot ${reservedSlot.slot_number} is no longer RESERVED.`);
+    }
+    const [[alreadyWon]]: any = await connection.query(
+      `SELECT id FROM winners WHERE customer_id = ? OR UPPER(TRIM(loan_number)) = ? LIMIT 1`,
+      [reservedSlot.customer_id, reservedSlot.loan_number]
+    );
+    if (alreadyWon) {
+      throw new Error(`Preassigned loan ${reservedSlot.loan_number} (customer #${reservedSlot.customer_id}) has already won in this campaign.`);
+    }
+  }
+
+  // Load uniform unique loan_number pool (excludes missing, junk, conflict, previous winners, and reserved slots)
   const poolResult = await loadScopeLoanPool(connection, drawLevel, scopeId, zsmId, conflicts);
-  if (!poolResult.entries.length) {
+  if (!poolResult.entries.length && !reservedSlot) {
     throw new Error('No eligible unique loan numbers found after excluding previous winners and data issues.');
   }
 
@@ -2923,23 +3115,136 @@ async function executePoolSelectionAndInsert(
     throw new Error(`Transaction aborted: Diamond1 prize allocation exceeds maximum limit of 141 gifts (attempted: ${totalWinnersToAward}).`);
   }
 
-  // Strict partial-draw block: eligible unique loan entries must be >= configured gifts
-  if (poolResult.entries.length < totalWinnersToAward) {
+  const activeSlots = prizeSlots.slice(0, totalWinnersToAward);
+  const reservedPrizeIdx = reservedSlot
+    ? activeSlots.findIndex((s) => s.prize_id === reservedSlot.prize_id)
+    : -1;
+  const usesPreassignedSlot = Boolean(reservedSlot && reservedPrizeIdx >= 0);
+
+  // Strict partial-draw block: eligible unique loan entries must cover non-preassigned gifts
+  const nonPreassignedNeeded = usesPreassignedSlot ? Math.max(0, totalWinnersToAward - 1) : totalWinnersToAward;
+  if (poolResult.entries.length < nonPreassignedNeeded) {
     throw new Error(
       `Insufficient eligible customers: Found only ${poolResult.entries.length} eligible unique loan number(s), but ${totalWinnersToAward} prizes are configured for this draw.`
     );
   }
 
   const entryByLoan = new Map(poolResult.entries.map((e) => [e.loan_number, e]));
-  const candidates: LoanCandidate[] = poolResult.entries.map((e) => [
-    e.loan_number,
-    e.customer_id,
-    e.reference_coupon_id,
-  ]);
-  const { selected: selectedWinners, proof } = selectLoanWinnersWithProof(
-    candidates,
-    prizeSlots.slice(0, totalWinnersToAward)
-  );
+  let selectedWinners: Array<{
+    entry: LoanCandidate;
+    slot: { prize_id: number; name: string; tier: number; reveal_order: number };
+    preassignedSlotId: number | null;
+  }> = [];
+  let proof: {
+    algorithm_version: string;
+    seed_hex: string;
+    candidates_hash: string;
+    candidate_count: number;
+    candidates_json: string;
+    prize_slots_json: string;
+    winners_hash: string;
+  };
+  let poolEntriesForWheel = poolResult.entries;
+
+  if (usesPreassignedSlot && reservedSlot) {
+    const reservedEntryObj = {
+      loan_number: reservedSlot.loan_number,
+      customer_id: reservedSlot.customer_id,
+      customer_name: reservedSlot.customer_name,
+      customer_mobile: reservedSlot.customer_mobile,
+      retailer_id: reservedSlot.retailer_id,
+      shop_name: reservedSlot.shop_name,
+      location_id: reservedSlot.location_id,
+      bsm_id: reservedSlot.bsm_id,
+      asm_id: reservedSlot.asm_id,
+      rsm_id: reservedSlot.rsm_id,
+      zsm_id: reservedSlot.zsm_id,
+      coupon_ids: reservedSlot.coupon_ids,
+      reference_coupon_id: reservedSlot.reference_coupon_id,
+      coupon_count: reservedSlot.coupon_ids.length,
+    };
+    entryByLoan.set(reservedEntryObj.loan_number, reservedEntryObj);
+    if (poolEntriesForWheel.length === 0) {
+      poolEntriesForWheel = [reservedEntryObj];
+    }
+
+    const remainingSlots = activeSlots.filter((_, idx) => idx !== reservedPrizeIdx);
+    let randomMap = new Map<number, LoanCandidate>();
+    if (remainingSlots.length > 0) {
+      const candidates: LoanCandidate[] = poolResult.entries.map((e) => [
+        e.loan_number,
+        e.customer_id,
+        e.reference_coupon_id,
+      ]);
+      const randRes = selectLoanWinnersWithProof(candidates, remainingSlots);
+      if (randRes.selected.length < remainingSlots.length) {
+        throw new Error(
+          `Insufficient eligible customers: Found only ${randRes.selected.length + 1} unique eligible customer(s), but ${totalWinnersToAward} prizes are configured for this draw.`
+        );
+      }
+      for (const s of randRes.selected) {
+        randomMap.set(s.slot.reveal_order, s.entry);
+      }
+    }
+
+    selectedWinners = activeSlots.map((slot, idx) => {
+      if (idx === reservedPrizeIdx) {
+        return {
+          entry: [
+            reservedSlot.loan_number,
+            reservedSlot.customer_id,
+            reservedSlot.reference_coupon_id,
+          ] as LoanCandidate,
+          slot,
+          preassignedSlotId: reservedSlot.slot_id,
+        };
+      }
+      return {
+        entry: randomMap.get(slot.reveal_order)!,
+        slot,
+        preassignedSlotId: null,
+      };
+    });
+
+    const sha256Hex = (s: string) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
+    const proofCandidates = selectedWinners.map((w) => w.entry);
+    const candidatesJson = JSON.stringify(proofCandidates);
+    const canonicalSlots = activeSlots.map((s, i) => ({
+      prize_id: Number(s.prize_id),
+      name: String(s.name || ''),
+      tier: Number(s.tier || 0),
+      reveal_order: Number(s.reveal_order ?? i + 1),
+    }));
+    const canonicalWinners = selectedWinners.map((s, i) => ({
+      prize_id: Number(s.slot.prize_id),
+      loan_number: s.entry[0],
+      customer_id: s.entry[1],
+      coupon_id: s.entry[2],
+      reveal_order: Number(s.slot.reveal_order ?? i + 1),
+    }));
+    proof = {
+      algorithm_version: PREASSIGNED_PROOF_ALGORITHM_VERSION,
+      seed_hex: crypto.randomBytes(32).toString('hex'),
+      candidates_hash: sha256Hex(candidatesJson),
+      candidate_count: proofCandidates.length,
+      candidates_json: candidatesJson,
+      prize_slots_json: JSON.stringify(canonicalSlots),
+      winners_hash: sha256Hex(JSON.stringify(canonicalWinners)),
+    };
+  } else {
+    const candidates: LoanCandidate[] = poolResult.entries.map((e) => [
+      e.loan_number,
+      e.customer_id,
+      e.reference_coupon_id,
+    ]);
+    const randRes = selectLoanWinnersWithProof(candidates, activeSlots);
+    selectedWinners = randRes.selected.map((s) => ({
+      entry: s.entry,
+      slot: s.slot,
+      preassignedSlotId: null,
+    }));
+    proof = randRes.proof;
+  }
 
   // Also ensure enough distinct customers (e.g. if a customer held multiple distinct loan numbers)
   if (selectedWinners.length < totalWinnersToAward) {
@@ -2968,7 +3273,7 @@ async function executePoolSelectionAndInsert(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED', NOW(), ?${subValSql})`,
       [
         batchId, drawLevel, zsmId, scopeId, preview.scope_name, JSON.stringify(ruleSnapshot),
-        preview.issued_coupons, poolResult.entries.length, totalWinnersToAward, totalWinnersToAward, adminUserId, ...subVal
+        preview.issued_coupons, usesPreassignedSlot ? poolResult.entries.length + 1 : poolResult.entries.length, totalWinnersToAward, totalWinnersToAward, adminUserId, ...subVal
       ]
     );
   } else {
@@ -2978,7 +3283,7 @@ async function executePoolSelectionAndInsert(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'IN_PROGRESS', ?${subValSql})`,
       [
         batchId, drawLevel, zsmId, scopeId, preview.scope_name, JSON.stringify(ruleSnapshot),
-        preview.issued_coupons, poolResult.entries.length, totalWinnersToAward, adminUserId, ...subVal
+        preview.issued_coupons, usesPreassignedSlot ? poolResult.entries.length + 1 : poolResult.entries.length, totalWinnersToAward, adminUserId, ...subVal
       ]
     );
   }
@@ -2988,7 +3293,7 @@ async function executePoolSelectionAndInsert(
   const announcedFlag = completeImmediately ? 1 : 0;
 
   for (let i = 0; i < totalWinnersToAward; i++) {
-    const { entry, slot } = selectedWinners[i];
+    const { entry, slot, preassignedSlotId } = selectedWinners[i];
     const loanEntry = entryByLoan.get(entry[0])!;
     const revealOrder = i + 1;
 
@@ -3006,17 +3311,65 @@ async function executePoolSelectionAndInsert(
       loanEntry.asm_id,
       loanEntry.rsm_id,
       loanEntry.zsm_id,
-      JSON.stringify(loanEntry.coupon_ids)
+      JSON.stringify(loanEntry.coupon_ids),
+      preassignedSlotId,
+      preassignedSlotId ? 1 : 0,
     ]);
     prizeQuantityUsed.set(slot.prize_id, (prizeQuantityUsed.get(slot.prize_id) || 0) + 1);
   }
 
   await insertWinnerRowsOrFail(
     connection,
-    `INSERT INTO winners (customer_id, retailer_id, coupon_id, prize_id, batch_id, reveal_order, announced, loan_number, location_id, bsm_id, asm_id, rsm_id, zsm_id, reference_coupon_ids)
+    `INSERT INTO winners (customer_id, retailer_id, coupon_id, prize_id, batch_id, reveal_order, announced, loan_number, location_id, bsm_id, asm_id, rsm_id, zsm_id, reference_coupon_ids, preassigned_slot_id, is_preassigned)
      VALUES ?`,
-    winnersToInsert
+    winnersToInsert,
+    {
+      allowedPreassignedSlotId: usesPreassignedSlot && reservedSlot ? reservedSlot.slot_id : null,
+      checkRows: winnersToInsert.map((r) => ({
+        customer_id: Number(r[0]),
+        coupon_id: r[2] ? String(r[2]) : null,
+        loan_number: r[7] ? String(r[7]) : null,
+        preassigned_slot_id: r[14] ? Number(r[14]) : null,
+      })),
+    }
   );
+
+  if (usesPreassignedSlot && reservedSlot) {
+    const [[awardedWinnerRow]]: any = await connection.query(
+      `SELECT id FROM winners WHERE batch_id = ? AND preassigned_slot_id = ? LIMIT 1`,
+      [batchId, reservedSlot.slot_id]
+    );
+    await connection.query(
+      `UPDATE preassigned_prize_slots
+          SET status = 'AWARDED',
+              awarded_batch_id = ?,
+              awarded_winner_id = ?,
+              awarded_at = NOW()
+        WHERE id = ? AND status = 'RESERVED'`,
+      [batchId, awardedWinnerRow ? Number(awardedWinnerRow.id) : null, reservedSlot.slot_id]
+    );
+    await connection.query(
+      `INSERT INTO preassigned_prize_slot_audits
+         (slot_id, prize_key, slot_number, action, old_status, new_status,
+          old_loan_number, new_loan_number, old_customer_id, new_customer_id,
+          old_target_scope_id, new_target_scope_id, batch_id, reason, admin_id)
+       VALUES (?, ?, ?, 'AWARD', 'RESERVED', 'AWARDED', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        reservedSlot.slot_id,
+        reservedSlot.prize_key,
+        reservedSlot.slot_number,
+        reservedSlot.loan_number,
+        reservedSlot.loan_number,
+        reservedSlot.customer_id,
+        reservedSlot.customer_id,
+        reservedSlot.target_scope_id,
+        reservedSlot.target_scope_id,
+        batchId,
+        `Awarded via draw batch ${batchId}`,
+        adminUserId || null,
+      ]
+    );
+  }
 
   await connection.query(
     `INSERT INTO draw_batch_proofs
@@ -3048,7 +3401,7 @@ async function executePoolSelectionAndInsert(
     );
   }
 
-  return { batchId, proof, totalWinnersToAward, poolEntries: poolResult.entries };
+  return { batchId, proof, totalWinnersToAward, poolEntries: poolEntriesForWheel, preassignedAwarded: usesPreassignedSlot };
 }
 
 /**
@@ -3203,7 +3556,7 @@ export async function createDrawBatch(
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
-      const { batchId, proof, totalWinnersToAward, poolEntries } = await executePoolSelectionAndInsert(connection, {
+      const { batchId, proof, totalWinnersToAward, poolEntries, preassignedAwarded } = await executePoolSelectionAndInsert(connection, {
         drawLevel,
         zsmId,
         scopeId,
@@ -3214,6 +3567,9 @@ export async function createDrawBatch(
         completeImmediately: false
       });
       await connection.commit();
+      if (preassignedAwarded) {
+        invalidateDrawListSnapshot();
+      }
 
       const persistedWinners = await getBatchWinners(pool, batchId);
       const firstWinner = persistedWinners[0];
@@ -3468,7 +3824,7 @@ export async function executeCompleteDrawBatch(
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
-      const { batchId, proof, totalWinnersToAward } = await executePoolSelectionAndInsert(connection, {
+      const { batchId, proof, totalWinnersToAward, preassignedAwarded } = await executePoolSelectionAndInsert(connection, {
         drawLevel,
         zsmId,
         scopeId,
@@ -3479,6 +3835,9 @@ export async function executeCompleteDrawBatch(
         completeImmediately: true
       });
       await connection.commit();
+      if (preassignedAwarded) {
+        invalidateDrawListSnapshot();
+      }
 
       const persistedWinners = await getBatchWinners(pool, batchId);
       const prizeGroupsMap = new Map<number, any>();
@@ -4184,15 +4543,22 @@ export async function getDrawBatchesHistory(
  * MySQL still does every comparison and DISTINCT (same collation), so results are identical.
  */
 async function loadPreviousWinnerLists(pool: Pool): Promise<{ customerIds: number[]; couponIds: string[]; loans: string[] }> {
-  const [[customers], [coupons], [loans]]: any = await Promise.all([
+  const [[customers], [coupons], [loans], reserved]: any = await Promise.all([
     pool.query('SELECT DISTINCT customer_id FROM winners WHERE customer_id IS NOT NULL'),
     pool.query('SELECT DISTINCT coupon_id FROM winners WHERE coupon_id IS NOT NULL'),
     pool.query(`SELECT DISTINCT l.loan FROM (${EXCLUDED_WINNER_LOANS_SQL.replace('SELECT UPPER(ex_l.loan)', 'SELECT UPPER(ex_l.loan) AS loan')}) l`),
+    loadActiveReservedSets(pool),
   ]);
+  const customerIdSet = new Set<number>((customers || []).map((r: any) => Number(r.customer_id)));
+  const couponIdSet = new Set<string>((coupons || []).map((r: any) => String(r.coupon_id)));
+  const loanSet = new Set<string>((loans || []).map((r: any) => String(r.loan)));
+  for (const cid of reserved.customerIds) customerIdSet.add(cid);
+  for (const cpn of reserved.couponIds) couponIdSet.add(cpn);
+  for (const ln of reserved.loanNumbers) loanSet.add(ln);
   return {
-    customerIds: (customers || []).map((r: any) => r.customer_id),
-    couponIds: (coupons || []).map((r: any) => r.coupon_id),
-    loans: (loans || []).map((r: any) => r.loan),
+    customerIds: Array.from(customerIdSet),
+    couponIds: Array.from(couponIdSet),
+    loans: Array.from(loanSet),
   };
 }
 
@@ -5140,13 +5506,58 @@ export async function revertDrawBatchOnConnection(
   // (draw_batch_proofs stays intact so historical verification remains possible)
   await connection.query(
     `INSERT INTO winners_reverted
-     (id, customer_id, retailer_id, coupon_id, loan_number, prize_id, announced, won_at, draw_audit_id, batch_id, reveal_order, location_id, bsm_id, asm_id, rsm_id, zsm_id, reference_coupon_ids, reverted_at, revert_log_id)
+     (id, customer_id, retailer_id, coupon_id, loan_number, prize_id, announced, won_at, draw_audit_id, batch_id, reveal_order, location_id, bsm_id, asm_id, rsm_id, zsm_id, reference_coupon_ids, preassigned_slot_id, is_preassigned, reverted_at, revert_log_id)
      SELECT
-       id, customer_id, retailer_id, coupon_id, loan_number, prize_id, announced, won_at, draw_audit_id, batch_id, reveal_order, location_id, bsm_id, asm_id, rsm_id, zsm_id, reference_coupon_ids, NOW(), ?
+       id, customer_id, retailer_id, coupon_id, loan_number, prize_id, announced, won_at, draw_audit_id, batch_id, reveal_order, location_id, bsm_id, asm_id, rsm_id, zsm_id, reference_coupon_ids, preassigned_slot_id, is_preassigned, NOW(), ?
      FROM winners
      WHERE batch_id = ?`,
     [revertLogId, batchId]
   );
+
+  // Restore any AWARDED preassigned slots tied to this batch back to RESERVED (never touching other RESERVED slots)
+  const [awardedSlots]: any = await connection.query(
+    `SELECT id, prize_key, slot_number, status, loan_number, customer_id, target_scope_id
+       FROM preassigned_prize_slots
+      WHERE awarded_batch_id = ? FOR UPDATE`,
+    [batchId]
+  );
+  if (awardedSlots && awardedSlots.length > 0) {
+    for (const s of awardedSlots) {
+      if (s.status === 'AWARDED') {
+        await connection.query(
+          `UPDATE preassigned_prize_slots
+              SET status = 'RESERVED',
+                  awarded_batch_id = NULL,
+                  awarded_winner_id = NULL,
+                  awarded_at = NULL
+            WHERE id = ? AND status = 'AWARDED'`,
+          [s.id]
+        );
+        await connection.query(
+          `INSERT INTO preassigned_prize_slot_audits
+             (slot_id, prize_key, slot_number, action, old_status, new_status,
+              old_loan_number, new_loan_number, old_customer_id, new_customer_id,
+              old_target_scope_id, new_target_scope_id, batch_id, reason, admin_id)
+           VALUES (?, ?, ?, 'REVERT_TO_RESERVED', 'AWARDED', 'RESERVED', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            s.id,
+            s.prize_key,
+            s.slot_number,
+            s.loan_number,
+            s.loan_number,
+            s.customer_id,
+            s.customer_id,
+            s.target_scope_id,
+            s.target_scope_id,
+            batchId,
+            reason || 'Draw batch reverted',
+            adminUserId || null,
+          ]
+        );
+      }
+    }
+    invalidateDrawListSnapshot();
+  }
 
   // Restore coupon status cleanly if marked Won, then clear active winner records for this batch
   await connection.query(

@@ -222,10 +222,10 @@ export default function LiveScreen() {
   // Fullscreen Handler
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
+      document.documentElement.requestFullscreen().catch(() => { });
     } else {
       if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
+        document.exitFullscreen().catch(() => { });
       }
     }
   };
@@ -275,8 +275,10 @@ export default function LiveScreen() {
   // the wheel takes the rest), so nothing is cut off at any screen size.
   const liveWheelStageRef = useRef<HTMLDivElement | null>(null);
   const liveWheelContentRef = useRef<HTMLDivElement | null>(null);
-  const { size: wheelSize } = useWheelFit(liveWheelStageRef, liveWheelContentRef, {
+  const { size: wheelSize, symmetric: wheelSymmetric } = useWheelFit(liveWheelStageRef, liveWheelContentRef, {
     active: isAuthorized && isBroadcastLaunched,
+    allowSymmetric: false,
+    hasRail: true,
     initial: 460,
     max: 760,
   });
@@ -312,7 +314,7 @@ export default function LiveScreen() {
     try {
       audio.loop = false;
       audio.currentTime = 0;
-      audio.play().catch(() => {});
+      audio.play().catch(() => { });
     } catch {
       // autoplay blocked / not ready: stay silent
     }
@@ -327,7 +329,7 @@ export default function LiveScreen() {
     if (tick) {
       if (isSpinningRef.current && (unmute || !isMuted)) {
         tick.loop = true;
-        tick.play().catch(() => {});
+        tick.play().catch(() => { });
       } else {
         primeAudio(tick);
       }
@@ -557,7 +559,7 @@ export default function LiveScreen() {
         .then((data) => {
           if (seq === campaignCheckSeq && data?.success) setCampaignComplete(Boolean(data.allCompleted));
         })
-        .catch(() => {});
+        .catch(() => { });
     };
     refreshCampaignComplete();
     s.on('connect', refreshCampaignComplete);
@@ -990,9 +992,8 @@ export default function LiveScreen() {
   // ══════════════════════════════════════════════════════════════════════════
   return (
     <div
-      className={`dl-stage dl-screen-grid w-full overflow-hidden bg-[#04060c] select-none text-white relative ${
-        !cursorVisible ? 'cursor-none' : ''
-      }`}
+      className={`dl-stage dl-screen-grid w-full overflow-hidden bg-[#04060c] select-none text-white relative ${!cursorVisible ? 'cursor-none' : ''
+        }`}
       data-level={drawLevel || 'ASM'}
       style={{
         backgroundImage:
@@ -1002,8 +1003,8 @@ export default function LiveScreen() {
       {/* Every draw completed (or ?preview=thankyou): Thank You screen over the idle stage, no buttons */}
       {(previewThankYou ||
         liveShowsThankYou({ campaignComplete, batchId, isSpinning, countdown, hasWheel: Boolean(wheelData) })) && (
-        <ThankYouScreen soundOn={!isMuted} />
-      )}
+          <ThankYouScreen soundOn={!isMuted} />
+        )}
 
       {/* Hidden Audio Elements */}
       <audio ref={tickAudioRef} src="/assets/tick-tack.mp3" preload="auto" loop />
@@ -1031,9 +1032,8 @@ export default function LiveScreen() {
           {revealMode && spotlightWinner && (
             <PrizeVideoReveal
               className="absolute inset-0"
-              levelText={`${levelLabel(drawLevel || 'ASM', 'upper')}${
-                prizeRevealLabel(spotlightWinner.prize_name, spotlightWinner.prize_id) === 'GRAND PRIZE WINNER' ? ' · GRAND PRIZE' : ''
-              }`}
+              levelText={`${levelLabel(drawLevel || 'ASM', 'upper')}${prizeRevealLabel(spotlightWinner.prize_name, spotlightWinner.prize_id) === 'GRAND PRIZE WINNER' ? ' · GRAND PRIZE' : ''
+                }`}
               scopeText={revealScopeText(scopeName) || null}
               hierarchyText={revealHierarchyText(spotlightWinner as any, drawLevel || 'ASM') || null}
               label={prizeRevealLabel(spotlightWinner.prize_name, spotlightWinner.prize_id)}
@@ -1148,11 +1148,10 @@ export default function LiveScreen() {
             }}
             data-sound-toggle=""
             data-audio-blocked={audioBlocked ? 'true' : undefined}
-            className={`relative p-2 rounded-xl border transition shadow-md flex items-center justify-center cursor-pointer ${
-              isMuted
-                ? 'bg-red-950/60 border-red-800 text-red-300'
-                : 'bg-black/40 border-[#D4AF37]/40 text-[#F5D77F] hover:bg-[#D4AF37]/20'
-            }`}
+            className={`relative p-2 rounded-xl border transition shadow-md flex items-center justify-center cursor-pointer ${isMuted
+              ? 'bg-red-950/60 border-red-800 text-red-300'
+              : 'bg-black/40 border-[#D4AF37]/40 text-[#F5D77F] hover:bg-[#D4AF37]/20'
+              }`}
             title={audioBlocked ? 'Sound is blocked by the browser: click to enable' : isMuted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
           >
             {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-[#F5D77F]" />}
@@ -1223,36 +1222,37 @@ export default function LiveScreen() {
         )}
 
         {/* 16:9 CENTER STAGE CONTAINER (Two Balanced Columns) */}
-        <div className="w-full h-full flex flex-row items-center justify-between gap-6 lg:gap-10 xl:gap-14 max-w-[1780px] mx-auto">
-          {/* LEFT: THE MAGNIFICENT PRIZE WHEEL & INTEGRATED SLOT MACHINE */}
+        <div className="w-full h-full flex flex-col md:flex-row items-center justify-between gap-4 md:gap-6 lg:gap-10 xl:gap-14 max-w-[1780px] mx-auto">
+          {/* LEFT: THE MAGNIFICENT PRIZE WHEEL & RIGHT-SIDE VERTICAL LOAN SLIDER */}
           <div
             ref={liveWheelStageRef}
-            className="flex flex-col items-center justify-center shrink-0 self-stretch min-h-0 w-[46%] lg:w-[48%] max-w-[620px] 2xl:max-w-[760px]"
+            className="flex flex-col items-center justify-center shrink-0 md:self-stretch min-h-0 w-full md:w-[50%] xl:w-[52%] max-w-[740px] xl:max-w-[860px] 2xl:max-w-[940px]"
           >
             <div ref={liveWheelContentRef} className="flex flex-col items-center w-full">
-            <SpinWheel
-              segments={displaySegments}
-              giftCount={totalWinnersCount || undefined}
-              winningIndex={effectiveWinningIndex}
-              isSpinning={isSpinning}
-              onSpinEnd={handleWheelSpinEnd}
-              prizeName={currentPrize?.name || 'Mahindra Thar 4×4'}
-              size={wheelSize}
-              spinDurationMs={getSpinDurationMs(drawLevel)}
-              spinStartedAtLocalMs={spinStartedAtLocalMs}
-              showSpinButton={false}
-              showSlotMachine={true}
-              showFullLoanNumbers={
-                // Thar draw only (the server unmasks only the Thar wheel)
-                String(drawLevel || '').toUpperCase() === 'ZSM' &&
-                /thar/i.test(String(currentPrize?.name || spotlightWinner?.prize_name || ''))
-              }
-              winningLoanNumber={winningLoanNumber}
-              candidateLoanNumbers={candidateLoanNumbers}
-              winnerCustomerName={spotlightWinner?.customer_name || null}
-              slotMachineIdleMessage={isSpinning ? 'SPINNING WHEEL...' : 'OFFICIAL LOAN NUMBER REVEAL'}
-              variant="broadcast"
-            />
+              <SpinWheel
+                segments={displaySegments}
+                giftCount={totalWinnersCount || undefined}
+                winningIndex={effectiveWinningIndex}
+                isSpinning={isSpinning}
+                onSpinEnd={handleWheelSpinEnd}
+                prizeName={currentPrize?.name || 'Mahindra Thar 4×4'}
+                size={wheelSize}
+                wheelSymmetric={wheelSymmetric}
+                spinDurationMs={getSpinDurationMs(drawLevel)}
+                spinStartedAtLocalMs={spinStartedAtLocalMs}
+                showSpinButton={false}
+                showSlotMachine={true}
+                showFullLoanNumbers={
+                  // Thar draw only (the server unmasks only the Thar wheel)
+                  String(drawLevel || '').toUpperCase() === 'ZSM' &&
+                  /thar/i.test(String(currentPrize?.name || spotlightWinner?.prize_name || ''))
+                }
+                winningLoanNumber={winningLoanNumber}
+                candidateLoanNumbers={candidateLoanNumbers}
+                winnerCustomerName={spotlightWinner?.customer_name || null}
+                slotMachineIdleMessage={isSpinning ? 'SPINNING WHEEL...' : 'OFFICIAL LOAN NUMBER REVEAL'}
+                variant="broadcast"
+              />
             </div>
           </div>
 
@@ -1273,165 +1273,164 @@ export default function LiveScreen() {
               className="relative w-full flex flex-col items-center justify-center z-10"
               style={liveInfoScale < 1 ? { transform: `scale(${liveInfoScale})`, transformOrigin: 'center center' } : undefined}
             >
-            {/* If Winner is Landed & Announced: GLORIOUS WINNER SPOTLIGHT */}
-            {isBatchCompleted && spotlightWinner ? (
-              <div className="w-full max-w-xl xl:max-w-3xl flex flex-col items-center justify-center z-10 animate-in zoom-in-95 duration-500 my-auto">
-                {/* Congratulations Header */}
-                <div className="inline-flex items-center gap-2.5 sm:gap-3 mb-1 sm:mb-2 max-w-full">
-                  <Trophy className="w-6 h-6 sm:w-8 sm:h-8 text-[#F5D77F] animate-bounce shrink-0" />
-                  <h2 className="dl-display dl-gold-text text-2xl sm:text-4xl lg:text-5xl xl:text-[44px] uppercase tracking-[0.14em] min-w-0" style={{ fontSize: 'clamp(22px, min(2.6vw, 4.6vh), 44px)' }}>
-                    CONGRATULATIONS!
-                  </h2>
-                  <Trophy className="w-6 h-6 sm:w-8 sm:h-8 text-[#F5D77F] animate-bounce" />
-                </div>
-
-                <span className="dl-eyebrow mb-2" style={{ color: 'var(--dl-text-md)', fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
-                  Official Lucky Draw Winner Announced
-                </span>
-
-                {/* WINNER CUSTOMER NAME */}
-                <h1 className="dl-display text-3xl sm:text-4xl lg:text-5xl xl:text-[68px] uppercase tracking-wide max-w-xl xl:max-w-3xl break-words my-1 sm:my-2" style={{ fontSize: 'clamp(28px, min(4.4vw, 7.5vh), 68px)', overflowWrap: 'anywhere', color: 'var(--dl-text-hi)', textShadow: '0 0 36px var(--dl-accent-glow), 0 6px 24px rgba(0,0,0,0.8)' }}>
-                  {spotlightWinner.customer_name || 'Valued Customer'}
-                </h1>
-
-                {/* AUTHORITATIVE LOAN NUMBER & COUPON ID BADGES */}
-                <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 w-full my-2">
-                  {/* Badge 1: Official Loan Number */}
-                  <div className="dl-card rounded-xl sm:rounded-2xl py-2 px-4 sm:px-5 xl:py-3 xl:px-7" style={{ borderColor: 'var(--dl-line-strong)', boxShadow: 'var(--dl-shadow-gold)' }}>
-                    <span className="dl-eyebrow block mb-0.5" style={{ color: 'var(--dl-gold-300)', fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
-                      Official Loan Number
-                    </span>
-                    <span className="font-mono text-base sm:text-xl xl:text-3xl font-black tracking-widest text-[#FFFDD0]" style={{ fontSize: 'clamp(16px, min(1.6vw, 2.9vh), 30px)' }}>
-                      {spotlightWinner.loan_number && String(spotlightWinner.loan_number).trim()
-                        ? `LN: ${String(spotlightWinner.loan_number).trim()}`
-                        : 'Loan: Verified'}
-                    </span>
+              {/* If Winner is Landed & Announced: GLORIOUS WINNER SPOTLIGHT */}
+              {isBatchCompleted && spotlightWinner ? (
+                <div className="w-full max-w-xl xl:max-w-3xl flex flex-col items-center justify-center z-10 animate-in zoom-in-95 duration-500 my-auto">
+                  {/* Congratulations Header */}
+                  <div className="inline-flex items-center gap-2.5 sm:gap-3 mb-1 sm:mb-2 max-w-full">
+                    <Trophy className="w-6 h-6 sm:w-8 sm:h-8 text-[#F5D77F] animate-bounce shrink-0" />
+                    <h2 className="dl-display dl-gold-text text-2xl sm:text-4xl lg:text-5xl xl:text-[44px] uppercase tracking-[0.14em] min-w-0" style={{ fontSize: 'clamp(22px, min(2.6vw, 4.6vh), 44px)' }}>
+                      CONGRATULATIONS!
+                    </h2>
+                    <Trophy className="w-6 h-6 sm:w-8 sm:h-8 text-[#F5D77F] animate-bounce" />
                   </div>
 
-                  {/* Badge 2: Lucky Coupon Code */}
-                  <div className="dl-card rounded-xl sm:rounded-2xl py-2 px-4 sm:px-5 xl:py-3 xl:px-7" style={{ borderColor: 'var(--dl-line)' }}>
-                    <span className="dl-eyebrow block mb-0.5" style={{ fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
-                      Lucky Coupon Code
-                    </span>
-                    <span className="font-mono text-base sm:text-xl xl:text-3xl font-black tracking-widest text-[#F5D77F]" style={{ fontSize: 'clamp(16px, min(1.6vw, 2.9vh), 30px)' }}>
-                      {spotlightWinner.coupon_id}
-                    </span>
-                  </div>
-                </div>
+                  <span className="dl-eyebrow mb-2" style={{ color: 'var(--dl-text-md)', fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
+                    Official Lucky Draw Winner Announced
+                  </span>
 
-                {/* PRIZE WON SUMMARY CARD */}
-                <div className="dl-panel flex items-center justify-center gap-3 xl:gap-5 my-2 xl:my-3 p-2 sm:p-2.5 xl:p-4 max-w-md xl:max-w-xl w-full">
-                  <img
-                    src={
-                      currentPrize?.image_url ||
-                      resolvePrizeImage(spotlightWinner.prize_name, spotlightWinner.prize_image) ||
-                      '/images/prizes/thar.png'
-                    }
-                    alt={spotlightWinner.prize_name || 'Grand Prize'}
-                    className="h-10 sm:h-12 xl:h-20 w-auto object-contain filter drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]"
-                  />
-                  <div className="text-left">
-                    <span className="dl-eyebrow block" style={{ fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
-                      Grand Prize Won
-                    </span>
-                    <span className="dl-display text-sm sm:text-base xl:text-[30px] uppercase" style={{ color: 'var(--dl-gold-300)', fontWeight: 800 }}>
-                      {spotlightWinner.prize_name || currentPrize?.name || 'Mahindra Thar 4×4'}
-                    </span>
-                  </div>
-                </div>
+                  {/* WINNER CUSTOMER NAME */}
+                  <h1 className="dl-display text-3xl sm:text-4xl lg:text-5xl xl:text-[68px] uppercase tracking-wide max-w-xl xl:max-w-3xl break-words my-1 sm:my-2" style={{ fontSize: 'clamp(28px, min(4.4vw, 7.5vh), 68px)', overflowWrap: 'anywhere', color: 'var(--dl-text-hi)', textShadow: '0 0 36px var(--dl-accent-glow), 0 6px 24px rgba(0,0,0,0.8)' }}>
+                    {spotlightWinner.customer_name || 'Valued Customer'}
+                  </h1>
 
-                {/* DEALER SHOP & MASKED MOBILE INFO */}
-                <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 xl:gap-8 text-xs xl:text-xl font-semibold text-[#FAF0D7]/90 mt-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[#F5D77F] font-bold">Jeweller:</span>
-                    <span className="text-white font-black">{spotlightWinner.shop_name || 'Authorized Jeweller'}</span>
-                  </div>
-
-                  {spotlightWinner.customer_mobile && (
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[#F5D77F] font-bold">Mobile:</span>
-                      <span className="font-mono font-black text-[#FFFDD0]">
-                        {maskMobile(spotlightWinner.customer_mobile)}
+                  {/* AUTHORITATIVE LOAN NUMBER & COUPON ID BADGES */}
+                  <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 w-full my-2">
+                    {/* Badge 1: Official Loan Number */}
+                    <div className="dl-card rounded-xl sm:rounded-2xl py-2 px-4 sm:px-5 xl:py-3 xl:px-7" style={{ borderColor: 'var(--dl-line-strong)', boxShadow: 'var(--dl-shadow-gold)' }}>
+                      <span className="dl-eyebrow block mb-0.5" style={{ color: 'var(--dl-gold-300)', fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
+                        Official Loan Number
                       </span>
+                      <span className="font-mono text-base sm:text-xl xl:text-3xl font-black tracking-widest text-[#FFFDD0]" style={{ fontSize: 'clamp(16px, min(1.6vw, 2.9vh), 30px)' }}>
+                        {spotlightWinner.loan_number && String(spotlightWinner.loan_number).trim()
+                          ? `LN: ${String(spotlightWinner.loan_number).trim()}`
+                          : 'Loan: Verified'}
+                      </span>
+                    </div>
+
+                    {/* Badge 2: Lucky Coupon Code */}
+                    <div className="dl-card rounded-xl sm:rounded-2xl py-2 px-4 sm:px-5 xl:py-3 xl:px-7" style={{ borderColor: 'var(--dl-line)' }}>
+                      <span className="dl-eyebrow block mb-0.5" style={{ fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
+                        Lucky Coupon Code
+                      </span>
+                      <span className="font-mono text-base sm:text-xl xl:text-3xl font-black tracking-widest text-[#F5D77F]" style={{ fontSize: 'clamp(16px, min(1.6vw, 2.9vh), 30px)' }}>
+                        {spotlightWinner.coupon_id}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* PRIZE WON SUMMARY CARD */}
+                  <div className="dl-panel flex items-center justify-center gap-3 xl:gap-5 my-2 xl:my-3 p-2 sm:p-2.5 xl:p-4 max-w-md xl:max-w-xl w-full">
+                    <img
+                      src={
+                        currentPrize?.image_url ||
+                        resolvePrizeImage(spotlightWinner.prize_name, spotlightWinner.prize_image) ||
+                        '/images/prizes/thar.png'
+                      }
+                      alt={spotlightWinner.prize_name || 'Grand Prize'}
+                      className="h-10 sm:h-12 xl:h-20 w-auto object-contain filter drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]"
+                    />
+                    <div className="text-left">
+                      <span className="dl-eyebrow block" style={{ fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
+                        Grand Prize Won
+                      </span>
+                      <span className="dl-display text-sm sm:text-base xl:text-[30px] uppercase" style={{ color: 'var(--dl-gold-300)', fontWeight: 800 }}>
+                        {spotlightWinner.prize_name || currentPrize?.name || 'Mahindra Thar 4×4'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* DEALER SHOP & MASKED MOBILE INFO */}
+                  <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 xl:gap-8 text-xs xl:text-xl font-semibold text-[#FAF0D7]/90 mt-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[#F5D77F] font-bold">Jeweller:</span>
+                      <span className="text-white font-black">{spotlightWinner.shop_name || 'Authorized Jeweller'}</span>
+                    </div>
+
+                    {spotlightWinner.customer_mobile && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[#F5D77F] font-bold">Mobile:</span>
+                        <span className="font-mono font-black text-[#FFFDD0]">
+                          {maskMobile(spotlightWinner.customer_mobile)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Multi-Winner Roster Progress (if applicable) */}
+                  {totalWinnersCount > 1 && (
+                    <div className="mt-2.5 flex items-center gap-2">
+                      <span className="text-sm xl:text-lg 2xl:text-xl font-bold text-[#F5D77F] bg-black/50 border border-[#D4AF37]/40 px-3 py-1 xl:px-4 xl:py-1.5 rounded-full">
+                        {revealedCount} of {countNoun(totalWinnersCount, 'Prize', 'Prizes')} Awarded
+                      </span>
+                      <button
+                        onClick={() => setShowWinnerOverlay(true)}
+                        className="text-sm xl:text-lg 2xl:text-xl font-bold text-white/80 hover:text-white bg-white/10 hover:bg-white/15 px-3 py-1 xl:px-4 xl:py-1.5 rounded-full transition cursor-pointer flex items-center gap-1"
+                      >
+                        <Eye className="w-3 h-3 xl:w-5 xl:h-5 text-[#F5D77F]" />
+                        <span>Full Roster</span>
+                      </button>
                     </div>
                   )}
                 </div>
-
-                {/* Multi-Winner Roster Progress (if applicable) */}
-                {totalWinnersCount > 1 && (
-                  <div className="mt-2.5 flex items-center gap-2">
-                    <span className="text-sm xl:text-lg 2xl:text-xl font-bold text-[#F5D77F] bg-black/50 border border-[#D4AF37]/40 px-3 py-1 xl:px-4 xl:py-1.5 rounded-full">
-                      {revealedCount} of {countNoun(totalWinnersCount, 'Prize', 'Prizes')} Awarded
+              ) : (
+                /* PRE-DRAW / IDLE / SPINNING: GRAND PRIZE SHOWCASE */
+                <div className="w-full flex flex-col items-center justify-center my-auto">
+                  {/* Decorative Wing Title */}
+                  <div className="inline-flex items-center gap-2 mb-2">
+                    <div className="h-[1px] w-8 sm:w-12 bg-gradient-to-r from-transparent to-[#F5D77F]/60" />
+                    <span className="dl-eyebrow" style={{ color: 'var(--dl-gold-300)', fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
+                      Featured Grand Prize
                     </span>
-                    <button
-                      onClick={() => setShowWinnerOverlay(true)}
-                      className="text-sm xl:text-lg 2xl:text-xl font-bold text-white/80 hover:text-white bg-white/10 hover:bg-white/15 px-3 py-1 xl:px-4 xl:py-1.5 rounded-full transition cursor-pointer flex items-center gap-1"
-                    >
-                      <Eye className="w-3 h-3 xl:w-5 xl:h-5 text-[#F5D77F]" />
-                      <span>Full Roster</span>
-                    </button>
+                    <div className="h-[1px] w-8 sm:w-12 bg-gradient-to-l from-transparent to-[#F5D77F]/60" />
                   </div>
-                )}
-              </div>
-            ) : (
-              /* PRE-DRAW / IDLE / SPINNING: GRAND PRIZE SHOWCASE */
-              <div className="w-full flex flex-col items-center justify-center my-auto">
-                {/* Decorative Wing Title */}
-                <div className="inline-flex items-center gap-2 mb-2">
-                  <div className="h-[1px] w-8 sm:w-12 bg-gradient-to-r from-transparent to-[#F5D77F]/60" />
-                  <span className="dl-eyebrow" style={{ color: 'var(--dl-gold-300)', fontSize: 'clamp(14px, 1.05vw, 20px)' }}>
-                    Featured Grand Prize
-                  </span>
-                  <div className="h-[1px] w-8 sm:w-12 bg-gradient-to-l from-transparent to-[#F5D77F]/60" />
-                </div>
 
-                {/* High-Resolution Prize Photograph on Stage Pedestal */}
-                <div className="relative my-2 sm:my-3 flex items-center justify-center w-full">
-                  {/* Floor Reflection Glow */}
-                  <div className="absolute -bottom-3 inset-x-12 sm:inset-x-20 h-10 sm:h-12 bg-[radial-gradient(ellipse_at_center,_rgba(245,215,127,0.32)_0%,_transparent_70%)] blur-md pointer-events-none" />
+                  {/* High-Resolution Prize Photograph on Stage Pedestal */}
+                  <div className="relative my-2 sm:my-3 flex items-center justify-center w-full">
+                    {/* Floor Reflection Glow */}
+                    <div className="absolute -bottom-3 inset-x-12 sm:inset-x-20 h-10 sm:h-12 bg-[radial-gradient(ellipse_at_center,_rgba(245,215,127,0.32)_0%,_transparent_70%)] blur-md pointer-events-none" />
 
-                  <img
-                    src={currentPrize?.image_url || resolvePrizeImage(currentPrize?.name) || '/images/prizes/thar.png'}
-                    alt={currentPrize?.name || 'Grand Prize'}
-                    style={{ maxHeight: 'min(320px, 30vh)' }}
-                    className={`relative max-h-36 sm:max-h-48 lg:max-h-56 xl:max-h-80 w-auto object-contain filter drop-shadow-[0_20px_35px_rgba(0,0,0,0.95)] transition-all duration-700 ${
-                      isSpinning ? 'scale-105 animate-pulse' : 'hover:scale-102'
-                    }`}
-                  />
-                </div>
+                    <img
+                      src={currentPrize?.image_url || resolvePrizeImage(currentPrize?.name) || '/images/prizes/thar.png'}
+                      alt={currentPrize?.name || 'Grand Prize'}
+                      style={{ maxHeight: 'min(320px, 30vh)' }}
+                      className={`relative max-h-36 sm:max-h-48 lg:max-h-56 xl:max-h-80 w-auto object-contain filter drop-shadow-[0_20px_35px_rgba(0,0,0,0.95)] transition-all duration-700 ${isSpinning ? 'scale-105 animate-pulse' : 'hover:scale-102'
+                        }`}
+                    />
+                  </div>
 
-                {/* Grand Prize Title Typography */}
-                <h2 className="dl-display dl-gold-text text-xl sm:text-2xl lg:text-3xl xl:text-[56px] uppercase tracking-wider mt-1 sm:mt-2 max-w-full" style={{ fontSize: 'clamp(20px, min(2.9vw, 5.2vh), 56px)', overflowWrap: 'anywhere' }}>
-                  {currentPrize?.name || 'Grand Lucky Draw'}
-                </h2>
+                  {/* Grand Prize Title Typography */}
+                  <h2 className="dl-display dl-gold-text text-xl sm:text-2xl lg:text-3xl xl:text-[56px] uppercase tracking-wider mt-1 sm:mt-2 max-w-full" style={{ fontSize: 'clamp(20px, min(2.9vw, 5.2vh), 56px)', overflowWrap: 'anywhere' }}>
+                    {currentPrize?.name || 'Grand Lucky Draw'}
+                  </h2>
 
-                {/* Live Stage Announcement Pill */}
-                <div className="dl-panel mt-3 sm:mt-4 xl:mt-6 inline-flex items-center gap-2 xl:gap-3 px-4 sm:px-6 xl:px-8 py-1.5 sm:py-2 xl:py-3 backdrop-blur-md" style={{ borderRadius: 'var(--dl-radius-pill)' }}>
-                  {isSpinning ? (
-                    <>
-                      <span className="w-2 h-2 xl:w-3 xl:h-3 rounded-full bg-amber-400 animate-ping" />
-                      <span className="text-xs sm:text-sm xl:text-xl font-bold tracking-widest uppercase text-amber-300" style={{ fontFamily: 'var(--dl-font-display)' }}>
-                        Live Draw In Progress • Decelerating To Winner
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-2 h-2 xl:w-3 xl:h-3 rounded-full bg-emerald-400 animate-pulse" />
-                      <span className="text-xs sm:text-sm xl:text-xl font-bold tracking-widest uppercase text-[#FAF0D7]/85" style={{ fontFamily: 'var(--dl-font-display)' }}>
-                        Ready For Live Draw • Awaiting Spin
-                      </span>
-                    </>
+                  {/* Live Stage Announcement Pill */}
+                  <div className="dl-panel mt-3 sm:mt-4 xl:mt-6 inline-flex items-center gap-2 xl:gap-3 px-4 sm:px-6 xl:px-8 py-1.5 sm:py-2 xl:py-3 backdrop-blur-md" style={{ borderRadius: 'var(--dl-radius-pill)' }}>
+                    {isSpinning ? (
+                      <>
+                        <span className="w-2 h-2 xl:w-3 xl:h-3 rounded-full bg-amber-400 animate-ping" />
+                        <span className="text-xs sm:text-sm xl:text-xl font-bold tracking-widest uppercase text-amber-300" style={{ fontFamily: 'var(--dl-font-display)' }}>
+                          Live Draw In Progress • Decelerating To Winner
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="w-2 h-2 xl:w-3 xl:h-3 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="text-xs sm:text-sm xl:text-xl font-bold tracking-widest uppercase text-[#FAF0D7]/85" style={{ fontFamily: 'var(--dl-font-display)' }}>
+                          Ready For Live Draw • Awaiting Spin
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Total Prizes Scope Badge */}
+                  {totalWinnersCount > 1 && (
+                    <div className="mt-2 xl:mt-4 text-[11px] xl:text-xl font-semibold tracking-wider text-[#F5D77F]/85">
+                      {totalWinnersCount} Total Prizes Configured in this Scope
+                    </div>
                   )}
                 </div>
-
-                {/* Total Prizes Scope Badge */}
-                {totalWinnersCount > 1 && (
-                  <div className="mt-2 xl:mt-4 text-[11px] xl:text-xl font-semibold tracking-wider text-[#F5D77F]/85">
-                    {totalWinnersCount} Total Prizes Configured in this Scope
-                  </div>
-                )}
-              </div>
-            )}
+              )}
             </div>
           </div>
         </div>
@@ -1570,11 +1569,10 @@ export default function LiveScreen() {
                       setWheelData((prev) => (prev ? { ...prev, winner: w } : prev));
                       setShowWinnerOverlay(true);
                     }}
-                    className={`shrink-0 flex items-center gap-2 xl:gap-3 px-2.5 py-1 xl:px-4 xl:py-1.5 rounded-xl border transition-all cursor-pointer ${
-                      isLatest
-                        ? 'bg-gradient-to-r from-[#18243f] to-[#0b1222] border-[#F5D77F]/80 shadow-[0_0_10px_rgba(212,175,55,0.35)]'
-                        : 'bg-black/50 border-[#D4AF37]/25 hover:border-[#D4AF37]/60'
-                    }`}
+                    className={`shrink-0 flex items-center gap-2 xl:gap-3 px-2.5 py-1 xl:px-4 xl:py-1.5 rounded-xl border transition-all cursor-pointer ${isLatest
+                      ? 'bg-gradient-to-r from-[#18243f] to-[#0b1222] border-[#F5D77F]/80 shadow-[0_0_10px_rgba(212,175,55,0.35)]'
+                      : 'bg-black/50 border-[#D4AF37]/25 hover:border-[#D4AF37]/60'
+                      }`}
                     title="Click to view full announcement"
                   >
                     <Trophy className={`w-3 h-3 ${isLatest ? 'text-[#F5D77F]' : 'text-[#FAF0D7]/60'}`} />

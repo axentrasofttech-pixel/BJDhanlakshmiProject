@@ -65,6 +65,7 @@ import AdminOverview from './AdminOverview';
 
 import { AdminDrawsDashboard } from './AdminDrawsDashboard';
 import { AdminDrawRevertPage } from './AdminDrawRevertPage';
+import { AdminPreassignedPrizesPage } from './AdminPreassignedPrizesPage';
 import { AdminSpinWheel } from './AdminSpinWheel';
 import { AdminBatchDraw } from './AdminBatchDraw';
 import LiveScreen from '../LiveScreen';
@@ -195,6 +196,7 @@ export default function AdminDashboardPage() {
     { name: t('adminDashboard.navCommissionGeneration'), path: '/admin/commission-generation', icon: IndianRupee },
     { name: t('adminDashboard.navWinners'), path: '/admin/winners', icon: Award },
     { name: 'Lucky Draw', path: '/admin/draws', icon: Award },
+    { name: 'Preassigned Vehicles', path: '/admin/preassigned-prizes', icon: Award },
     { name: 'Draw Revert / Reset', path: '/admin/draw-revert', icon: RotateCcw },
     { name: t('adminDashboard.navPrizes'), path: '/admin/prizes', icon: Award },
     { name: t('adminDashboard.navNotifications'), path: '/admin/notifications', icon: Bell },
@@ -445,6 +447,7 @@ export default function AdminDashboardPage() {
               <Route path="/event-packages" element={<AdminEventPackages />} />
               <Route path="/retailers/*" element={<AdminRetailers />} />
               <Route path="/draws" element={<AdminDrawsDashboard />} />
+              <Route path="/preassigned-prizes" element={<AdminPreassignedPrizesPage />} />
               <Route path="/draw-revert" element={<AdminDrawRevertPage />} />
               <Route path="/draws/spin/:prizeId" element={legacyDrawEnabled ? <AdminSpinWheel /> : <Navigate to="/admin/draws" replace />} />
               <Route path="/draws/batch/:prizeId" element={legacyDrawEnabled ? <AdminBatchDraw /> : <Navigate to="/admin/draws" replace />} />

@@ -118,6 +118,12 @@ export interface LoanNumberSlotMachineProps {
    * countdown pill of the broadcast wheel screens.
    */
   strip?: boolean;
+
+  /**
+   * Vertical right-side rail: tall vertical 5-row loan-number slot slider placed on the right side
+   * of the broadcast wheel, aligned horizontally with the wheel.
+   */
+  vertical?: boolean;
 }
 
 /**
@@ -185,7 +191,8 @@ export default function LoanNumberSlotMachine({
   emptyMessage = 'NO ELIGIBLE LOAN NUMBER',
   variant = 'default',
   showFullLoanNumbers = false,
-  strip = false
+  strip = false,
+  vertical = false
 }: LoanNumberSlotMachineProps) {
   // Loan numbers are shown MASKED (last 4 hidden; masking twice is a no-op), except in the Thar draw:
   // the caller opts in AND the wheel arrived with full loan numbers (server: revealTharLoans, Thar only),
@@ -317,6 +324,144 @@ export default function LoanNumberSlotMachine({
 
   const isBroadcast = variant === 'broadcast';
 
+  if (vertical) {
+    return (
+      <div
+        role="region"
+        aria-label="Loan Number Slot Machine Display"
+        aria-live="polite"
+        data-testid="loan-number-vertical-rail"
+        className={`w-[118px] sm:w-[176px] md:w-[200px] xl:w-[228px] select-none ${className}`}
+      >
+        <div className="relative rounded-2xl p-2 sm:p-3 bg-gradient-to-b from-[#101a2f] via-[#0b1222] to-[#070b16] border border-[#D4AF37]/55 shadow-[0_14px_34px_rgba(0,0,0,0.88),0_0_24px_rgba(212,175,55,0.16)] flex flex-col items-stretch">
+          {/* Header: Loan Account label + status pill */}
+          <div className="flex items-center justify-between gap-1 px-0.5 sm:px-1 mb-1.5 sm:mb-2">
+            <div className="flex items-center gap-1 min-w-0">
+              <span
+                className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${isSpinning ? 'bg-amber-400 animate-ping' : isLandedFinal ? 'bg-emerald-400' : 'bg-[#D4AF37]'
+                  }`}
+              />
+              <span className="text-[9px] sm:text-[10px] xl:text-xs font-black tracking-[0.1em] sm:tracking-[0.14em] uppercase text-[#F5D77F] truncate">
+                <span className="sm:hidden">LOAN</span>
+                <span className="hidden sm:inline">LOAN REEL</span>
+              </span>
+            </div>
+            <span
+              className={`shrink-0 px-1.5 py-0.5 rounded-full text-[8px] sm:text-[9px] xl:text-[10px] font-extrabold tracking-wider uppercase border ${isSpinning
+                ? 'bg-amber-950/70 border-amber-400/50 text-amber-300 animate-pulse'
+                : isLandedFinal
+                  ? 'bg-emerald-950/70 border-emerald-400/50 text-emerald-300'
+                  : 'bg-black/50 border-[#D4AF37]/35 text-[#F5D77F]/85'
+                }`}
+            >
+              {isSpinning ? 'LIVE' : isLandedFinal ? 'LOCKED' : 'READY'}
+            </span>
+          </div>
+
+          {/* 5-Row Tall Vertical Reel Chamber (row index 2 is exact vertical lock center) */}
+          <div className="relative p-1 rounded-xl bg-[#04060c] border border-[#D4AF37]/35 shadow-inner">
+            <div
+              id="loan-number-slot-window"
+              data-testid="loan-number-slot-window"
+              className="relative w-full overflow-hidden rounded-lg bg-gradient-to-b from-[#03050a] via-[#091020] to-[#03050a] border border-[#D4AF37]/35 shadow-[inset_0_8px_18px_rgba(0,0,0,0.95),inset_0_-8px_18px_rgba(0,0,0,0.95)]"
+              style={{ height: 'calc(var(--dl-vslot-row, 42px) * 5)' }}
+            >
+              {/* Active Center Lock Frame */}
+              <div
+                className={`absolute inset-x-0 z-10 pointer-events-none border-y transition-colors duration-300 ${isLandedFinal
+                  ? 'border-emerald-400/75 bg-emerald-400/[0.09] shadow-[0_0_16px_rgba(52,211,153,0.2)]'
+                  : 'border-[#D4AF37]/65 bg-[#D4AF37]/[0.08] shadow-[0_0_14px_rgba(212,175,55,0.16)]'
+                  }`}
+                style={{ top: 'calc(var(--dl-vslot-row, 42px) * 2)', height: 'var(--dl-vslot-row, 42px)' }}
+              >
+                <span className="hidden sm:block absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] text-[#F5D77F] drop-shadow-[0_0_6px_#D4AF37]">
+                  ▶
+                </span>
+                <span className="hidden sm:block absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-[#F5D77F] drop-shadow-[0_0_6px_#D4AF37]">
+                  ◀
+                </span>
+              </div>
+
+              {/* Top & Bottom Cylindrical Rim Vignettes */}
+              <div className="absolute top-0 inset-x-0 h-[30%] bg-gradient-to-b from-[#04060c]/95 via-[#04060c]/55 to-transparent pointer-events-none z-20" />
+              <div className="absolute bottom-0 inset-x-0 h-[30%] bg-gradient-to-t from-[#04060c]/95 via-[#04060c]/55 to-transparent pointer-events-none z-20" />
+
+              {!isEmpty ? (
+                <div
+                  className="relative w-full"
+                  style={{ top: 'calc(var(--dl-vslot-row, 42px) * 2)' }}
+                >
+                  <div
+                    id="loan-number-reel-strip"
+                    data-testid="loan-number-reel-strip"
+                    style={reelStyle}
+                    className="flex flex-col w-full"
+                  >
+                    {reelItems.map((loanNum, idx) => {
+                      const isWinningStop = idx === reelItems.length - 1;
+                      const isHighlighted = isLandedFinal && isWinningStop;
+                      const isIdleSlot = idx === 0 && !isSpinning && !isLandedFinal;
+
+                      return (
+                        <div
+                          key={`v-reel-item-${idx}-${loanNum}`}
+                          style={{ height: 'var(--dl-vslot-row, 42px)' }}
+                          className="flex items-center justify-center shrink-0 px-1.5 sm:px-3 text-center"
+                        >
+                          {isIdleSlot ? (
+                            <span className="font-sans font-extrabold tracking-[0.14em] text-[10px] sm:text-xs uppercase text-[#F5D77F]/90">
+                              STANDBY
+                            </span>
+                          ) : (
+                            <span
+                              className={`font-mono whitespace-nowrap transition-colors duration-300 text-[11px] sm:text-[15px] md:text-[17px] xl:text-[19px] tracking-[0.06em] sm:tracking-[0.09em] ${isHighlighted
+                                ? 'font-black text-[#FFFDD0] drop-shadow-[0_0_12px_rgba(245,215,127,0.95)]'
+                                : isSpinning
+                                  ? 'font-bold text-[#F5D77F] drop-shadow-[0_0_8px_rgba(245,215,127,0.45)]'
+                                  : 'font-extrabold text-[#E2E8F0]'
+                                }`}
+                            >
+                              {loanNum}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="h-full flex items-center justify-center px-2 text-center">
+                  <span className="font-mono text-[10px] sm:text-xs font-semibold tracking-wider text-gray-400">
+                    STANDBY
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Compact Footer Verification Strip */}
+          <div className="mt-1.5 sm:mt-2 px-1 flex items-center justify-center text-center min-h-[18px]">
+            {isSpinning ? (
+              <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold tracking-wider uppercase text-amber-300">
+                <RotateCw className="w-2.5 h-2.5 animate-spin text-amber-400 shrink-0" />
+                <span className="truncate">Syncing...</span>
+              </span>
+            ) : isLandedFinal && cleanWinner ? (
+              <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold tracking-wide text-emerald-300 max-w-full">
+                <CheckCircle2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-400 shrink-0" />
+                <span className="truncate">{winnerCustomerName || 'Verified'}</span>
+              </span>
+            ) : (
+              <span className="text-[9px] sm:text-[10px] font-semibold tracking-wider uppercase text-[#F5D77F]/65 truncate">
+                Official Reel
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (strip) {
     return (
       <div
@@ -339,9 +484,8 @@ export default function LoanNumberSlotMachine({
                 return (
                   <div key={`reel-item-${idx}-${loanNum}`} className="h-11 flex items-center justify-center shrink-0 px-5 text-center">
                     <span
-                      className={`truncate max-w-full font-mono font-black tracking-widest ${
-                        isHighlighted ? 'text-[#FFFDD0] drop-shadow-[0_0_12px_rgba(245,215,127,0.9)]' : 'text-[#F5D77F]'
-                      }`}
+                      className={`truncate max-w-full font-mono font-black tracking-widest ${isHighlighted ? 'text-[#FFFDD0] drop-shadow-[0_0_12px_rgba(245,215,127,0.9)]' : 'text-[#F5D77F]'
+                        }`}
                       style={{ fontSize: 20 }}
                     >
                       {idx === 0 ? '' : loanNum}
@@ -385,16 +529,15 @@ export default function LoanNumberSlotMachine({
         <div className="flex items-center justify-between px-2 sm:px-3 mb-1.5 sm:mb-2">
           <div className="flex items-center gap-1.5">
             <span
-              className={`w-2 h-2 rounded-full ${
-                isSpinning ? 'bg-amber-400 animate-ping' : isLandedFinal ? 'bg-emerald-400' : 'bg-[#D4AF37]'
-              }`}
+              className={`w-2 h-2 rounded-full ${isSpinning ? 'bg-amber-400 animate-ping' : isLandedFinal ? 'bg-emerald-400' : 'bg-[#D4AF37]'
+                }`}
             />
             <span className="text-[10px] sm:text-xs xl:text-sm font-black tracking-[0.2em] xl:tracking-[0.12em] whitespace-nowrap uppercase text-[#F5D77F]/90">
               {isSpinning
                 ? ''
                 : isLandedFinal
-                ? 'OFFICIAL WINNING LOAN ACCOUNT'
-                : 'OFFICIAL LOAN NUMBER REVEAL'}
+                  ? 'OFFICIAL WINNING LOAN ACCOUNT'
+                  : 'OFFICIAL LOAN NUMBER REVEAL'}
             </span>
           </div>
 
@@ -420,11 +563,10 @@ export default function LoanNumberSlotMachine({
 
         {/* Central Display Bezel / Chamber */}
         <div
-          className={`relative p-1 rounded-xl ${
-            isBroadcast
-              ? 'bg-[#04060c] border border-[#D4AF37]/30 shadow-inner'
-              : 'p-1.5 sm:p-2 bg-gradient-to-b from-[#181C24] via-[#0E121A] to-[#202530] border-2 border-[#C79A3B]/70 shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)]'
-          }`}
+          className={`relative p-1 rounded-xl ${isBroadcast
+            ? 'bg-[#04060c] border border-[#D4AF37]/30 shadow-inner'
+            : 'p-1.5 sm:p-2 bg-gradient-to-b from-[#181C24] via-[#0E121A] to-[#202530] border-2 border-[#C79A3B]/70 shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)]'
+            }`}
         >
           {/* THE DISPLAY WINDOW: Exactly ONE horizontal row and ONE visible column */}
           <div
@@ -474,19 +616,18 @@ export default function LoanNumberSlotMachine({
                           className="font-sans font-black tracking-widest text-xs sm:text-sm xl:text-base uppercase text-[#F5D77F] drop-shadow-[0_0_8px_rgba(245,215,127,0.4)]"
                         />
                       ) : (
-                      <span
-                        className={`transition-colors duration-300 truncate max-w-full ${
-                          isIdleSlot
+                        <span
+                          className={`transition-colors duration-300 truncate max-w-full ${isIdleSlot
                             ? 'font-sans font-black tracking-widest text-xs sm:text-sm xl:text-base uppercase text-[#F5D77F] drop-shadow-[0_0_8px_rgba(245,215,127,0.4)]'
                             : isHighlighted
-                            ? 'font-mono font-black tracking-widest text-lg sm:text-2xl md:text-3xl text-[#FFFDD0] drop-shadow-[0_0_14px_rgba(245,215,127,0.9)] scale-105'
-                            : isSpinning
-                            ? 'font-mono font-bold tracking-widest text-lg sm:text-2xl md:text-3xl text-[#F5D77F] drop-shadow-[0_0_8px_rgba(245,215,127,0.5)]'
-                            : 'font-mono font-black tracking-widest text-lg sm:text-2xl md:text-3xl text-[#E2E8F0] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]'
-                        }`}
-                      >
-                        {loanNum}
-                      </span>
+                              ? 'font-mono font-black tracking-widest text-lg sm:text-2xl md:text-3xl text-[#FFFDD0] drop-shadow-[0_0_14px_rgba(245,215,127,0.9)] scale-105'
+                              : isSpinning
+                                ? 'font-mono font-bold tracking-widest text-lg sm:text-2xl md:text-3xl text-[#F5D77F] drop-shadow-[0_0_8px_rgba(245,215,127,0.5)]'
+                                : 'font-mono font-black tracking-widest text-lg sm:text-2xl md:text-3xl text-[#E2E8F0] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]'
+                            }`}
+                        >
+                          {loanNum}
+                        </span>
                       )}
                     </div>
                   );

@@ -67,7 +67,8 @@ import {
   notPreviousWinnerSql,
   getDrawDataIssues,
   getBsmLocationEligibility,
-  resolveScopeZsmId
+  resolveScopeZsmId,
+  assertNoReservedWinnersOnConnection,
 } from "./src/server/luckyDrawService";
 import { maskMobile, maskPhonesDeep } from "./src/utils/maskMobile";
 import { attachRevealInfo } from "./src/server/revealWinnerInfo";
@@ -89,6 +90,15 @@ import {
   executeLevelResetAll
 } from "./src/server/drawRevertService";
 import { invalidateDrawListSnapshot, startDrawListSnapshotKeepWarm } from "./src/server/drawListSnapshot";
+import {
+  listPreassignedSlots,
+  validateLoanForPreassignedSlot,
+  assignPreassignedSlot,
+  clearPreassignedSlot,
+  getSlotAudits,
+  loadActiveReservedSets,
+  searchLoansForPreassignedSlot,
+} from "./src/server/preassignedPrizesService";
 import { isServerBundlePath } from "./src/server/staticGuard";
 import {
   getTestCouponAssignmentOverview,
@@ -718,7 +728,7 @@ async function migrateDB() {
 
 async function startServer() {
   const app = express();
-  const PORT = process.env.PORT || 3000;
+  const PORT = process.env.PORT || 5012;
 
   const server = http.createServer(app);
   const io = new SocketIOServer(server, {
@@ -1515,6 +1525,8 @@ async function startServer() {
         WHERE p.tier IN (1, 2)
       `);
       const blacklistedRetailerIds = blacklisted.map((b: any) => b.retailer_id);
+      const reservedSets = await loadActiveReservedSets(pool);
+      const reservedCustIds = Array.from(reservedSets.customerIds);
 
       let query = `
         SELECT 
@@ -1533,6 +1545,10 @@ async function startServer() {
           AND ${notPreviousWinnerSql('c', 'cc')}
       `;
       let params: any[] = [];
+      if (reservedCustIds.length > 0) {
+        query += ` AND c.id NOT IN (?)`;
+        params.push(reservedCustIds);
+      }
       if (blacklistedRetailerIds.length > 0) {
         query += ` AND r.id NOT IN (?)`;
         params.push(blacklistedRetailerIds);
@@ -1592,6 +1608,8 @@ async function startServer() {
       `);
 
       const blacklistedRetailerIds = blacklisted.map((b: any) => b.retailer_id);
+      const reservedSets = await loadActiveReservedSets(connection);
+      const reservedCustIds = Array.from(reservedSets.customerIds);
 
       // Select eligible coupons
       let query = `
@@ -1613,6 +1631,10 @@ async function startServer() {
           AND ${notPreviousWinnerSql('c', 'cc')}
       `;
       let params: any[] = [];
+      if (reservedCustIds.length > 0) {
+        query += ` AND c.id NOT IN (?)`;
+        params.push(reservedCustIds);
+      }
 
       if (blacklistedRetailerIds.length > 0) {
         query += ` AND r.id NOT IN (?)`;
@@ -1628,6 +1650,11 @@ async function startServer() {
       // Select 1 random coupon
       const randomIndex = crypto.randomInt(eligibleCoupons.length);
       const winner = eligibleCoupons[randomIndex];
+
+      // Final pre-insert barrier: never award a reserved preassigned customer
+      await assertNoReservedWinnersOnConnection(connection, [
+        { customer_id: Number(winner.customer_id), coupon_id: String(winner.coupon_id) },
+      ]);
 
       // Insert winner
       await connection.query(
@@ -1752,6 +1779,8 @@ async function startServer() {
       const numToDraw = Math.min(Number(prize.batch_size), Number(prize.remaining_quantity));
 
       if (numToDraw <= 0) throw new Error("No remaining quantity for this prize");
+      const reservedSets = await loadActiveReservedSets(connection);
+      const reservedCustIds = Array.from(reservedSets.customerIds);
 
       let query = `
         SELECT 
@@ -1772,6 +1801,10 @@ async function startServer() {
           AND ${notPreviousWinnerSql('c', 'cc')}
       `;
       let params: any[] = [];
+      if (reservedCustIds.length > 0) {
+        query += ` AND c.id NOT IN (?)`;
+        params.push(reservedCustIds);
+      }
 
       // If Tier 2, apply blacklist
       if (prize.tier === 2) {
@@ -1828,6 +1861,12 @@ async function startServer() {
           availableCoupons[rIndex] = availableCoupons[availableLength];
         }
       }
+
+      // Final pre-insert barrier: never award a reserved preassigned customer
+      await assertNoReservedWinnersOnConnection(
+        connection,
+        winners.map((w: any) => ({ customer_id: Number(w.customer_id), coupon_id: String(w.coupon_id) }))
+      );
 
       // Insert winners
       for (const winner of winners) {
@@ -2846,6 +2885,116 @@ async function startServer() {
         revertedBatches: err?.revertedBatches || [],
         message: msg
       });
+    }
+  });
+
+  // 10b. Admin Preassigned Vehicle Winners Management APIs (Strict SuperAdmin Only)
+  app.get("/api/admin/preassigned-prizes", requireStrictSuperAdmin, async (_req, res) => {
+    try {
+      const slots = await listPreassignedSlots(pool);
+      res.json({ success: true, slots });
+    } catch (err: any) {
+      console.error("GET /api/admin/preassigned-prizes error:", err);
+      res.status(500).json({ success: false, message: err.message || "Failed to load preassigned vehicle slots" });
+    }
+  });
+
+  app.get("/api/admin/preassigned-prizes/search-loans", requireStrictSuperAdmin, async (req, res) => {
+    try {
+      const slotId = Number(req.query.slotId || 0);
+      const q = String(req.query.q || "");
+      const limit = Number(req.query.limit || 20);
+      if (!slotId) {
+        return res.status(400).json({ success: false, message: "slotId is required" });
+      }
+      const result = await searchLoansForPreassignedSlot(pool, slotId, q, limit);
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      console.error("GET /api/admin/preassigned-prizes/search-loans error:", err);
+      res.status(400).json({ success: false, message: err.message || "Failed to search eligible loans" });
+    }
+  });
+
+  app.post("/api/admin/preassigned-prizes/validate", requireStrictSuperAdmin, async (req, res) => {
+    try {
+      const slotId = Number(req.body?.slotId || 0);
+      const loanNumber = String(req.body?.loanNumber || "");
+      if (!slotId) {
+        return res.status(400).json({ success: false, message: "slotId is required" });
+      }
+      const validation = await validateLoanForPreassignedSlot(pool, slotId, loanNumber);
+      res.json({ success: validation.eligible, validation });
+    } catch (err: any) {
+      console.error("POST /api/admin/preassigned-prizes/validate error:", err);
+      res.status(400).json({ success: false, message: err.message || "Validation failed" });
+    }
+  });
+
+  app.put("/api/admin/preassigned-prizes/slot", requireStrictSuperAdmin, async (req, res) => {
+    try {
+      const slotId = Number(req.body?.slotId || 0);
+      const loanNumber = String(req.body?.loanNumber || "");
+      const notes = req.body?.notes ? String(req.body.notes) : null;
+      const adminId = Number((req as any).user?.id || 1);
+      if (!slotId) {
+        return res.status(400).json({ success: false, message: "slotId is required" });
+      }
+      const { validation, slot } = await assignPreassignedSlot(pool, {
+        slotId,
+        loanNumber,
+        adminId,
+        notes,
+      });
+      if (!validation.eligible) {
+        return res.status(400).json({
+          success: false,
+          code: validation.code,
+          message: validation.reason || "Loan is not eligible for this slot",
+          validation,
+          slot,
+        });
+      }
+      res.json({
+        success: true,
+        message: `${validation.slot.prize_name} Slot ${validation.slot.slot_number} reserved for loan ${validation.resolved?.loan_number}.`,
+        validation,
+        slot,
+      });
+    } catch (err: any) {
+      console.error("PUT /api/admin/preassigned-prizes/slot error:", err);
+      res.status(400).json({ success: false, message: err.message || "Failed to assign preassigned slot" });
+    }
+  });
+
+  app.post("/api/admin/preassigned-prizes/slot/clear", requireStrictSuperAdmin, async (req, res) => {
+    try {
+      const slotId = Number(req.body?.slotId || 0);
+      const reason = req.body?.reason ? String(req.body.reason) : null;
+      const adminId = Number((req as any).user?.id || 1);
+      if (!slotId) {
+        return res.status(400).json({ success: false, message: "slotId is required" });
+      }
+      const slot = await clearPreassignedSlot(pool, { slotId, adminId, reason });
+      res.json({
+        success: true,
+        message: `${slot.prize_name} Slot ${slot.slot_number} cleared.`,
+        slot,
+      });
+    } catch (err: any) {
+      console.error("POST /api/admin/preassigned-prizes/slot/clear error:", err);
+      res.status(400).json({ success: false, message: err.message || "Failed to clear preassigned slot" });
+    }
+  });
+
+  app.get("/api/admin/preassigned-prizes/audits", requireStrictSuperAdmin, async (req, res) => {
+    try {
+      const slotId = req.query.slotId ? Number(req.query.slotId) : null;
+      const limit = req.query.limit ? Number(req.query.limit) : 50;
+      const audits = await getSlotAudits(pool, slotId, limit);
+      res.json({ success: true, audits });
+    } catch (err: any) {
+      console.error("GET /api/admin/preassigned-prizes/audits error:", err);
+      res.status(500).json({ success: false, message: err.message || "Failed to load slot audits" });
     }
   });
 
@@ -10588,6 +10737,10 @@ WHERE r.id = ?
 
       const prize = prizes[0];
 
+      const reservedSets = await loadActiveReservedSets(connection);
+      const reservedCustIds = Array.from(reservedSets.customerIds);
+      const reservedFilterSql = reservedCustIds.length > 0 ? ` AND cu.id NOT IN (${reservedCustIds.map(Number).join(',')})` : '';
+
       const [participants]: any = await connection.query(`
   SELECT
     cc.customer_id,
@@ -10604,7 +10757,7 @@ WHERE r.id = ?
     AND cc.coupon_id NOT IN (
       SELECT coupon_id FROM winners
     )
-    AND ${notPreviousWinnerSql('cu', 'cc')}
+    AND ${notPreviousWinnerSql('cu', 'cc')}${reservedFilterSql}
     AND cu.id NOT IN (
       SELECT w.customer_id 
       FROM winners w 
@@ -10648,6 +10801,12 @@ WHERE r.id = ?
       }
 
       const winnerResults: any[] = [];
+
+      // Final pre-insert barrier: never award a reserved preassigned customer
+      await assertNoReservedWinnersOnConnection(
+        connection,
+        selectedWinners.map((w: any) => ({ customer_id: Number(w.customer_id), coupon_id: String(w.coupon_id) }))
+      );
 
       for (const winner of selectedWinners) {
 

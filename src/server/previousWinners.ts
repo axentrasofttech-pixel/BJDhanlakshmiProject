@@ -80,3 +80,38 @@ export function isPreviousWinnerRow(
   if (ccLoan !== null && sets.loans.has(ciKey(ccLoan.toUpperCase()))) return true;
   return false;
 }
+
+export interface PreassignedReservedSets {
+  customerIds: Set<number>;
+  couponIds: Set<string>;
+  loanNumbers: Set<string>;
+}
+
+/**
+ * True when the row belongs to a loan or customer currently RESERVED in a
+ * preassigned vehicle slot (excluded from all normal spun draw pools).
+ */
+export function isPreassignedReservedRow(
+  row: { customer_id: unknown; coupon_id: unknown; cc_loan_number?: unknown; customer_loan_number?: unknown },
+  reserved: PreassignedReservedSets
+): boolean {
+  if (
+    reserved.customerIds.size === 0 &&
+    reserved.couponIds.size === 0 &&
+    reserved.loanNumbers.size === 0
+  ) {
+    return false;
+  }
+  if (row.customer_id !== null && row.customer_id !== undefined && reserved.customerIds.has(Number(row.customer_id))) {
+    return true;
+  }
+  if (row.coupon_id !== null && row.coupon_id !== undefined) {
+    const cid = ciKey(String(row.coupon_id));
+    if (reserved.couponIds.has(cid)) return true;
+  }
+  const cLoan = sqlNullIfBlank(row.customer_loan_number);
+  if (cLoan !== null && reserved.loanNumbers.has(ciKey(cLoan.toUpperCase()))) return true;
+  const ccLoan = sqlNullIfBlank(row.cc_loan_number);
+  if (ccLoan !== null && reserved.loanNumbers.has(ciKey(ccLoan.toUpperCase()))) return true;
+  return false;
+}

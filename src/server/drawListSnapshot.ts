@@ -48,6 +48,11 @@ import {
   mapUnmappedRetailerRows,
 } from './luckyDrawService';
 import { levelLabel } from '../utils/levelLabels';
+import {
+  hasPreassignedSlotsTable,
+  loadActiveReservedSets,
+  type ActiveReservedSets,
+} from './preassignedPrizesService';
 import { diamondDisplayName } from '../utils/diamondName';
 
 const REFRESH_AFTER_MS = 2 * 60 * 1000;
@@ -193,12 +198,23 @@ async function readGateFingerprint(pool: Pool): Promise<{ dbName: string; snapFp
             (SELECT COUNT(*) FROM retailers) AS ret_n,
             (SELECT COUNT(*) FROM bsm_locations) AS bl_n`
   );
+  let preassignedFp = 'none';
+  if (await hasPreassignedSlotsTable(pool)) {
+    const [pps]: any = await pool.query(
+      `SELECT COUNT(*) AS cnt,
+              SUM(CASE WHEN status = 'RESERVED' THEN 1 ELSE 0 END) AS res_cnt,
+              COALESCE(MAX(updated_at), '') AS max_u
+         FROM preassigned_prize_slots`
+    );
+    const pr = pps?.[0] || {};
+    preassignedFp = `${pr.cnt ?? 0}:${pr.res_cnt ?? 0}:${pr.max_u ?? ''}`;
+  }
   const r = rows?.[0] || {};
   const dbName = String(r.db_name || '');
   const snapFp = [dbName, r.cc_n, r.cc_max, r.c_n, r.c_max, r.cou_n].map((v) => String(v ?? '')).join(':');
   const gateFp = [
     snapFp, r.w_n, r.w_max, r.inv_n, r.inv_sum, r.rule_n, r.rule_u,
-    r.loc_n, r.loc_u, r.hu_n, r.hu_act, r.ret_n, r.bl_n
+    r.loc_n, r.loc_u, r.hu_n, r.hu_act, r.ret_n, r.bl_n, preassignedFp
   ].map((v) => String(v ?? '')).join(':');
   return { dbName, snapFp, gateFp };
 }
@@ -442,7 +458,7 @@ export async function loadWorkflowScopesFromSnapshot(rawPool: Pool, zsmId: numbe
     );
   };
 
-  const [snapResult, [retailerRows], [winnerCustomers], [winnerCoupons], [excludedLoans], [unmappedRows], ...membership]: any =
+  const [snapResult, [retailerRows], [winnerCustomers], [winnerCoupons], [excludedLoans], [unmappedRows], reservedSets, ...membership]: any =
     await Promise.all([
       getSnapshot(rawPool),
       rawPool.query('SELECT id, location_id, bsm_id FROM retailers ORDER BY id'),
@@ -487,6 +503,7 @@ export async function loadWorkflowScopesFromSnapshot(rawPool: Pool, zsmId: numbe
          )`,
         [zsmId, zsmId, zsmId]
       ),
+      loadActiveReservedSets(rawPool),
       ...levels.map(scopeMembershipSql),
     ]);
   const { snap, source } = snapResult as { snap: Snapshot; source: string };
@@ -501,8 +518,14 @@ export async function loadWorkflowScopesFromSnapshot(rawPool: Pool, zsmId: numbe
   const conflictLoans = conflictLoansFor(snap, retailerById, retailerKey);
   timings.conflicts_ms = Date.now() - t1;
 
-  // --- Previous-winner rule (notPreviousWinnerSql), evaluated once per row and cached for this request ---
-  const isPreviousWinner = buildPrevWinnerPredicate(snap, winnerCustomers, winnerCoupons, excludedLoans);
+  // --- Previous-winner rule (notPreviousWinnerSql) + reserved preassigned slots ---
+  const isPreviousWinner = buildPrevWinnerPredicate(
+    snap,
+    winnerCustomers,
+    winnerCoupons,
+    excludedLoans,
+    reservedSets
+  );
 
   // --- Per scope counts. DISTINCT via "last stamped by scope #k" arrays (no per-scope Sets). ---
   const t2 = Date.now();
@@ -539,13 +562,22 @@ function buildPrevWinnerPredicate(
   snap: Snapshot,
   winnerCustomers: any[],
   winnerCoupons: any[],
-  excludedLoans: any[]
+  excludedLoans: any[],
+  reservedSets?: ActiveReservedSets
 ): (i: number) => boolean {
   const winnerCustomerSet = new Set<number>((winnerCustomers || []).map((r: any) => Number(r.customer_id)));
   const winnerCouponSet = new Set<string>((winnerCoupons || []).map((r: any) => ciKey(String(r.coupon_id))));
   const excludedLoanSet = new Set<string>(
     (excludedLoans || []).map((r: any) => ciKey(String(Object.values(r)[0] ?? ''))).filter((k: string) => k !== '')
   );
+  if (reservedSets) {
+    for (const cid of reservedSets.customerIds) winnerCustomerSet.add(cid);
+    for (const cpn of reservedSets.couponIds) winnerCouponSet.add(ciKey(cpn));
+    for (const ln of reservedSets.loanNumbers) {
+      const k = ciKey(ln);
+      if (k) excludedLoanSet.add(k);
+    }
+  }
   const prevFlag = new Int8Array(snap.n).fill(-1);
   return (i: number): boolean => {
     let f = prevFlag[i];
@@ -553,9 +585,9 @@ function buildPrevWinnerPredicate(
       const cid = snap.customerRaw[i];
       f =
         (cid !== null && winnerCustomerSet.has(cid)) ||
-        winnerCouponSet.has(snap.couponCi[i]) ||
-        (snap.cLoanCi[i] !== '' && excludedLoanSet.has(snap.cLoanCi[i])) ||
-        (snap.ccLoanCi[i] !== '' && excludedLoanSet.has(snap.ccLoanCi[i]))
+          winnerCouponSet.has(snap.couponCi[i]) ||
+          (snap.cLoanCi[i] !== '' && excludedLoanSet.has(snap.cLoanCi[i])) ||
+          (snap.ccLoanCi[i] !== '' && excludedLoanSet.has(snap.ccLoanCi[i]))
           ? 1
           : 0;
       prevFlag[i] = f;
@@ -672,6 +704,7 @@ async function loadCampaignGateEligibility(
     [invRows],
     [locRows],
     [upperUsers],
+    reservedSets,
   ]: any = await Promise.all([
     getSnapshot(rawPool, { dbName, fp: snapFp }),
     getActiveZsms(rawPool),
@@ -688,13 +721,20 @@ async function loadCampaignGateEligibility(
         WHERE hu.role IN ('ASM', 'RSM') AND hu.status = 'Active'
         ORDER BY hu.name ASC`
     ),
+    loadActiveReservedSets(rawPool),
   ]);
 
   const retailerById = new Map<number, { location_id: any; bsm_id: any }>();
   for (const r of retailerRows || []) retailerById.set(Number(r.id), { location_id: r.location_id, bsm_id: r.bsm_id });
   const retailerKey = (retailerRows || []).map((r: any) => `${r.id}:${r.location_id}:${r.bsm_id}`).join(',');
   const conflictLoans = conflictLoansFor(snap, retailerById, retailerKey);
-  const isPreviousWinner = buildPrevWinnerPredicate(snap, winnerCustomers, winnerCoupons, excludedLoans);
+  const isPreviousWinner = buildPrevWinnerPredicate(
+    snap,
+    winnerCustomers,
+    winnerCoupons,
+    excludedLoans,
+    reservedSets
+  );
 
   const allocByZsm = new Map<number, Map<number, number>>();
   for (const r of invRows || []) {
@@ -757,10 +797,19 @@ async function loadCampaignGateEligibility(
         };
       });
       const mapUpper = (lvl: 'ASM' | 'RSM', li: number, rule: any): ScopeGateEligibility[] =>
-        (upperByZsmRole.get(`${zsmId}:${lvl}`) || []).map((sid) => ({
-          scope_id: sid,
-          ...evalUpperBaseEligibility(lvl, agg[li].builtByScope.get(sid)?.eligible_entries || 0, rule, allocatedByPrize),
-        }));
+        (upperByZsmRole.get(`${zsmId}:${lvl}`) || []).map((sid) => {
+          const baseCount = agg[li].builtByScope.get(sid)?.eligible_entries || 0;
+          const hasReservedSlot =
+            reservedSets &&
+            (reservedSets as ActiveReservedSets).slots.some(
+              (s) => s.draw_level === lvl && s.target_scope_id === sid
+            );
+          const effectiveEligible = hasReservedSlot ? baseCount + 1 : baseCount;
+          return {
+            scope_id: sid,
+            ...evalUpperBaseEligibility(lvl, effectiveEligible, rule, allocatedByPrize),
+          };
+        });
 
       return {
         zsmId,

@@ -145,6 +145,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       icon: Award,
     },
     {
+      name: 'Preassigned Vehicles',
+      path: '/admin/preassigned-prizes',
+      icon: Award,
+    },
+    {
       name: 'Draw Revert / Reset',
       path: '/admin/draw-revert',
       icon: RotateCcw,

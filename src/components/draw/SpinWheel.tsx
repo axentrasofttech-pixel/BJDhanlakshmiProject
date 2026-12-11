@@ -52,10 +52,10 @@ export interface SpinWheelProps {
 
   // Visual Styling Variant
   variant?: 'broadcast' | 'controlRoom' | 'default';
-}
 
-/** Height of the slim loan-number strip under the countdown pill (always reserved in broadcast). */
-const LOAN_STRIP_HEIGHT = 44;
+  /** Keep the broadcast wheel dead-center using 1fr | wheel | 1fr tracks when width permits. */
+  wheelSymmetric?: boolean;
+}
 
 /** Text shown on every wheel segment (auto-fitted between the hub and the rim). */
 export const WHEEL_SEGMENT_TEXT = 'Dhanlakshmi Mahaevents';
@@ -101,17 +101,18 @@ export default function SpinWheel({
   winnerCustomerName: propWinnerCustomerName,
   slotMachineIdleMessage = 'READY FOR THE REVEAL',
   variant = 'default',
+  wheelSymmetric = false,
 }: SpinWheelProps) {
   // Normalize segments (supports new WheelSegment[] or legacy prizes prop)
   const allSegments: WheelSegment[] = (propSegments && propSegments.length > 0)
     ? propSegments
     : (prizes && prizes.length > 0)
       ? prizes.map((p, i) => ({
-          id: p.id || String(i),
-          couponId: p.id || `P-${i + 1}`,
-          customerName: p.name || 'Prize',
-          color: p.color || (i % 2 === 0 ? '#b91c1c' : '#1d4ed8')
-        }))
+        id: p.id || String(i),
+        couponId: p.id || `P-${i + 1}`,
+        customerName: p.name || 'Prize',
+        color: p.color || (i % 2 === 0 ? '#b91c1c' : '#1d4ed8')
+      }))
       : DEFAULT_SEGMENTS;
 
   // Readability: at most 16 segments are drawn. The winner is always one of them and the wheel lands
@@ -352,11 +353,6 @@ export default function SpinWheel({
     ? propWinnerCustomerName
     : (segments[targetIdx]?.customerName || null);
 
-  // Broadcast loan-number strip: shown only while the wheel turns, and only when there are loan numbers.
-  // Its space is always kept, so the layout never depends on the data.
-  const hasLoanData = effectiveCandidateLoanNumbers.length > 0 || Boolean(effectiveWinningLoanNumber && String(effectiveWinningLoanNumber).trim());
-  const showLoanStrip = showSlotMachine && hasLoanData && internalSpinning;
-
   const handleSpinButtonClick = async () => {
     if (disabled || internalSpinning || isPreparing) return;
     if (onSpinClick) {
@@ -375,218 +371,262 @@ export default function SpinWheel({
   // Centre hub radius in wheel units (labels start outside it). Non-broadcast medallion is up to 96px.
   const hubRadiusUnits = (((isBroadcast ? medallionPx : 96) / 2 + 4) * 500) / Math.max(1, size);
 
+  const showRightRail = isBroadcast && showSlotMachine;
+
   return (
     <div
-      className="flex flex-col items-center select-none pt-7 sm:pt-8 relative w-full overflow-visible"
-      data-wheel-layout="stack"
+      className="flex flex-col items-center select-none relative w-full overflow-visible"
+      data-wheel-layout={showRightRail ? 'side-rail' : 'stack'}
     >
-      {/* Main Container */}
-      <div 
-        data-wheel-box
-        className="relative"
-        style={{ width: `${size}px`, height: `${size}px`, maxWidth: '85vw', maxHeight: '85vw' }}
+      {/* Broadcast row: wheel centered with the vertical loan-number slider aligned on its right */}
+      <div
+        data-wheel-row=""
+        className={
+          showRightRail
+            ? (wheelSymmetric
+              ? 'grid items-center w-full pt-7 sm:pt-8'
+              : 'flex flex-row items-center justify-center max-w-full pt-7 sm:pt-8')
+            : 'flex flex-col items-center justify-center pt-7 sm:pt-8'
+        }
+        style={
+          showRightRail
+            ? (wheelSymmetric
+              ? { gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', columnGap: 'clamp(20px, 2.6vw, 44px)' }
+              : { gap: 'clamp(12px, 2.2vw, 32px)' })
+            : undefined
+        }
       >
-        {/* Outer Circular Frame */}
-        {variant === 'broadcast' ? (
+        {showRightRail && wheelSymmetric && <div aria-hidden="true" />}
+
+        {/* Main Container */}
+        <div
+          data-wheel-box
+          className="relative shrink-0 justify-self-center"
+          style={{ width: `${size}px`, height: `${size}px`, maxWidth: showRightRail ? '72vw' : '85vw', maxHeight: '85vw' }}
+        >
+          {/* Outer Circular Frame */}
+          {variant === 'broadcast' ? (
+            <div
+              className="absolute inset-[-18px] rounded-full flex items-center justify-center"
+              style={{
+                background: 'conic-gradient(from 210deg, #fbf1d6, #c5932f 18%, #f4dfa4 32%, #9f7420 50%, #ebc874 68%, #c5932f 84%, #fbf1d6)',
+                boxShadow: '0 0 0 1px rgba(0,0,0,0.6), 0 0 60px rgba(220,174,76,0.28), 0 30px 80px rgba(0,0,0,0.6)',
+              }}
+            >
+              {/* Inner dark bezel the studs sit on */}
+              <div className="absolute inset-[6px] rounded-full" style={{ background: 'radial-gradient(circle, #0b1222 70%, #04060c 100%)', boxShadow: 'inset 0 0 18px rgba(0,0,0,0.85)' }} />
+              {/* 24 gold studs; they brighten while spinning (no per-frame animation) */}
+              {Array.from({ length: 24 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="absolute w-2.5 h-2.5 rounded-full"
+                  style={{
+                    background: 'radial-gradient(circle at 35% 30%, #fffaf0, #ebc874 45%, #9f7420)',
+                    boxShadow: internalSpinning ? '0 0 10px rgba(255,224,150,0.95)' : '0 0 4px rgba(220,174,76,0.45)',
+                    transform: `rotate(${i * 15}deg) translateY(-${size / 2 + 6}px)`,
+                    transition: 'box-shadow 400ms ease',
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="absolute inset-[-14px] rounded-full border-4 border-[#3a200a] bg-[#140802] shadow-[0_0_50px_rgba(212,175,55,0.4)] flex items-center justify-center">
+              {Array.from({ length: 24 }).map((_, i) => (
+                <div
+                  key={i}
+                  className={`absolute w-3.5 h-3.5 rounded-full shadow-md transition-all ${internalSpinning ? 'animate-ping' : ''
+                    }`}
+                  style={{
+                    backgroundColor: i % 2 === 0 ? '#fde047' : '#ef4444',
+                    boxShadow: i % 2 === 0 ? '0 0 10px #fde047' : '0 0 10px #ef4444',
+                    transform: `rotate(${i * 15}deg) translateY(-${size / 2 + 5}px)`,
+                    animationDuration: '0.6s',
+                    animationDelay: `${i * 0.04}s`,
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Top Pointer (Arrow at 12 o'clock) */}
+          {variant === 'broadcast' ? (
+            <div className="absolute left-1/2 -translate-x-1/2 z-10 flex flex-col items-center pointer-events-none" style={{ top: -Math.round(pointerH * 0.62) }}>
+              {/* Sculpted gold pointer: gentle tick while the wheel turns */}
+              <svg
+                width={pointerW}
+                height={pointerH}
+                viewBox="0 0 46 58"
+                className={internalSpinning ? 'dl-pointer-tick' : ''}
+                style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.8))', transformOrigin: '23px 12px' }}
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="dlPointerGold" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="#fffaf0" />
+                    <stop offset="45%" stopColor="#ebc874" />
+                    <stop offset="100%" stopColor="#9f7420" />
+                  </linearGradient>
+                </defs>
+                <path d="M23 56 L4 16 A20 20 0 1 1 42 16 Z" fill="url(#dlPointerGold)" stroke="#2a1c05" strokeWidth="2" strokeLinejoin="round" />
+                <circle cx="23" cy="16" r="7" fill="#0b1222" stroke="#fbf1d6" strokeWidth="2.5" />
+              </svg>
+            </div>
+          ) : (
+            <div className="absolute -top-7 sm:-top-8 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center pointer-events-none">
+              <div className="px-2 py-0.5 rounded-full bg-neutral-900/90 border border-amber-400/60 text-[9px] font-black uppercase tracking-wider text-amber-300 shadow-md mb-0.5 flex items-center gap-1">
+                <span>↷</span>
+                <span>Spin</span>
+              </div>
+              <div
+                className={`w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-t-[26px] drop-shadow-[0_4px_6px_rgba(0,0,0,0.6)] filter transition-transform ${internalSpinning ? 'animate-[bounce_0.25s_infinite]' : ''
+                  }`}
+                style={{
+                  borderTopColor: '#dc2626',
+                }}
+              />
+              <div className="w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-white shadow-md -mt-5"></div>
+            </div>
+          )}
+
+          {/* The Rotating Wheel */}
           <div
-            className="absolute inset-[-18px] rounded-full flex items-center justify-center"
+            className={`w-full h-full rounded-full overflow-hidden relative ${isBroadcast ? 'border-[3px] border-[#ebc874]' : 'border-4 border-[#C79A3B]'} shadow-[inset_0_0_50px_rgba(0,0,0,0.7)]`}
             style={{
-              background: 'conic-gradient(from 210deg, #fbf1d6, #c5932f 18%, #f4dfa4 32%, #9f7420 50%, #ebc874 68%, #c5932f 84%, #fbf1d6)',
-              boxShadow: '0 0 0 1px rgba(0,0,0,0.6), 0 0 60px rgba(220,174,76,0.28), 0 30px 80px rgba(0,0,0,0.6)',
+              transform: `rotate(${rotationAngle}deg)`,
+              transition: isTransitioning ? `transform ${durationSec}s cubic-bezier(0.12, 0.8, 0.2, 1)` : 'none',
+              transitionDelay: isTransitioning && activeCatchUpElapsedMs > 0 ? `-${(activeCatchUpElapsedMs / 1000).toFixed(3)}s` : '0s',
+              filter: internalSpinning && !isBroadcast ? 'blur(0.8px)' : 'none',
+              willChange: 'transform',
             }}
           >
-            {/* Inner dark bezel the studs sit on */}
-            <div className="absolute inset-[6px] rounded-full" style={{ background: 'radial-gradient(circle, #0b1222 70%, #04060c 100%)', boxShadow: 'inset 0 0 18px rgba(0,0,0,0.85)' }} />
-            {/* 24 gold studs; they brighten while spinning (no per-frame animation) */}
-            {Array.from({ length: 24 }).map((_, i) => (
-              <div
-                key={i}
-                className="absolute w-2.5 h-2.5 rounded-full"
-                style={{
-                  background: 'radial-gradient(circle at 35% 30%, #fffaf0, #ebc874 45%, #9f7420)',
-                  boxShadow: internalSpinning ? '0 0 10px rgba(255,224,150,0.95)' : '0 0 4px rgba(220,174,76,0.45)',
-                  transform: `rotate(${i * 15}deg) translateY(-${size / 2 + 6}px)`,
-                  transition: 'box-shadow 400ms ease',
-                }}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="absolute inset-[-14px] rounded-full border-4 border-[#3a200a] bg-[#140802] shadow-[0_0_50px_rgba(212,175,55,0.4)] flex items-center justify-center">
-            {Array.from({ length: 24 }).map((_, i) => (
-              <div
-                key={i}
-                className={`absolute w-3.5 h-3.5 rounded-full shadow-md transition-all ${
-                  internalSpinning ? 'animate-ping' : ''
-                }`}
-                style={{
-                  backgroundColor: i % 2 === 0 ? '#fde047' : '#ef4444',
-                  boxShadow: i % 2 === 0 ? '0 0 10px #fde047' : '0 0 10px #ef4444',
-                  transform: `rotate(${i * 15}deg) translateY(-${size / 2 + 5}px)`,
-                  animationDuration: '0.6s',
-                  animationDelay: `${i * 0.04}s`,
-                }}
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Top Pointer (Arrow at 12 o'clock) */}
-        {variant === 'broadcast' ? (
-          <div className="absolute left-1/2 -translate-x-1/2 z-10 flex flex-col items-center pointer-events-none" style={{ top: -Math.round(pointerH * 0.62) }}>
-            {/* Sculpted gold pointer: gentle tick while the wheel turns */}
-            <svg
-              width={pointerW}
-              height={pointerH}
-              viewBox="0 0 46 58"
-              className={internalSpinning ? 'dl-pointer-tick' : ''}
-              style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.8))', transformOrigin: '23px 12px' }}
-              aria-hidden="true"
-            >
+            <svg viewBox="0 0 500 500" className="w-full h-full">
               <defs>
-                <linearGradient id="dlPointerGold" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#fffaf0" />
-                  <stop offset="45%" stopColor="#ebc874" />
-                  <stop offset="100%" stopColor="#9f7420" />
+                <radialGradient id="wheelCenterShine" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="rgba(255,255,255,0.4)" />
+                  <stop offset="60%" stopColor="rgba(255,255,255,0)" />
+                  <stop offset="100%" stopColor="rgba(0,0,0,0.5)" />
+                </radialGradient>
+                <linearGradient id="goldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#fae084" />
+                  <stop offset="50%" stopColor="#c79a3b" />
+                  <stop offset="100%" stopColor="#8c6014" />
                 </linearGradient>
               </defs>
-              <path d="M23 56 L4 16 A20 20 0 1 1 42 16 Z" fill="url(#dlPointerGold)" stroke="#2a1c05" strokeWidth="2" strokeLinejoin="round" />
-              <circle cx="23" cy="16" r="7" fill="#0b1222" stroke="#fbf1d6" strokeWidth="2.5" />
-            </svg>
-          </div>
-        ) : (
-          <div className="absolute -top-7 sm:-top-8 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center pointer-events-none">
-            <div className="px-2 py-0.5 rounded-full bg-neutral-900/90 border border-amber-400/60 text-[9px] font-black uppercase tracking-wider text-amber-300 shadow-md mb-0.5 flex items-center gap-1">
-              <span>↷</span>
-              <span>Spin</span>
-            </div>
-            <div
-              className={`w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-t-[26px] drop-shadow-[0_4px_6px_rgba(0,0,0,0.6)] filter transition-transform ${
-                internalSpinning ? 'animate-[bounce_0.25s_infinite]' : ''
-              }`}
-              style={{
-                borderTopColor: '#dc2626',
-              }}
-            />
-            <div className="w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-white shadow-md -mt-5"></div>
-          </div>
-        )}
 
-        {/* The Rotating Wheel */}
-        <div 
-          className={`w-full h-full rounded-full overflow-hidden relative ${isBroadcast ? 'border-[3px] border-[#ebc874]' : 'border-4 border-[#C79A3B]'} shadow-[inset_0_0_50px_rgba(0,0,0,0.7)]`}
-          style={{
-            transform: `rotate(${rotationAngle}deg)`,
-            transition: isTransitioning ? `transform ${durationSec}s cubic-bezier(0.12, 0.8, 0.2, 1)` : 'none',
-            transitionDelay: isTransitioning && activeCatchUpElapsedMs > 0 ? `-${(activeCatchUpElapsedMs / 1000).toFixed(3)}s` : '0s',
-            filter: internalSpinning && !isBroadcast ? 'blur(0.8px)' : 'none',
-            willChange: 'transform',
-          }}
-        >
-          <svg viewBox="0 0 500 500" className="w-full h-full">
-            <defs>
-              <radialGradient id="wheelCenterShine" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="rgba(255,255,255,0.4)" />
-                <stop offset="60%" stopColor="rgba(255,255,255,0)" />
-                <stop offset="100%" stopColor="rgba(0,0,0,0.5)" />
-              </radialGradient>
-              <linearGradient id="goldRim" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#fae084" />
-                <stop offset="50%" stopColor="#c79a3b" />
-                <stop offset="100%" stopColor="#8c6014" />
-              </linearGradient>
-            </defs>
+              {/* Slices */}
+              {segments.map((segment, i) => {
+                const isWinnerSegment = hasLanded && i === winningIndex;
+                const midAngle = i * sliceAngle + sliceAngle / 2;
 
-            {/* Slices */}
-            {segments.map((segment, i) => {
-              const isWinnerSegment = hasLanded && i === winningIndex;
-              const midAngle = i * sliceAngle + sliceAngle / 2;
+                // Every segment shows the organiser's name (display only: which segment wins and where the
+                // wheel stops are unchanged). Loan numbers roll in the slot panel instead.
+                const segmentLabel = WHEEL_SEGMENT_TEXT;
+                const fit = fitWheelLabel({
+                  label: segmentLabel,
+                  name: null,
+                  sliceDeg: sliceAngle,
+                  rInner: hubRadiusUnits + WHEEL_HUB_GAP,
+                  rOuter: radius - WHEEL_RIM_GAP,
+                  pxPerUnit: size / 500,
+                });
 
-              // Every segment shows the organiser's name (display only: which segment wins and where the
-              // wheel stops are unchanged). Loan numbers roll in the slot panel instead.
-              const segmentLabel = WHEEL_SEGMENT_TEXT;
-              const fit = fitWheelLabel({
-                label: segmentLabel,
-                name: null,
-                sliceDeg: sliceAngle,
-                rInner: hubRadiusUnits + WHEEL_HUB_GAP,
-                rOuter: radius - WHEEL_RIM_GAP,
-                pxPerUnit: size / 500,
-              });
+                return (
+                  <g key={segment.id || i}>
+                    <path
+                      d={getSectorPath(i)}
+                      fill={isBroadcast ? BROADCAST_PALETTE[i % BROADCAST_PALETTE.length] : segment.color}
+                      stroke={isWinnerSegment ? (isBroadcast ? '#fbf1d6' : '#fde047') : isBroadcast ? 'rgba(235,200,116,0.55)' : 'rgba(255,255,255,0.3)'}
+                      strokeWidth={isWinnerSegment ? '4' : '1.5'}
+                      className={isWinnerSegment ? (isBroadcast ? 'dl-win-glow' : 'filter drop-shadow-[0_0_15px_#fde047]') : ''}
+                    />
+                    {isWinnerSegment && isBroadcast && (
+                      <path d={getSectorPath(i)} fill="rgba(251,241,214,0.16)" pointerEvents="none" />
+                    )}
 
-              return (
-                <g key={segment.id || i}>
-                  <path 
-                    d={getSectorPath(i)}
-                    fill={isBroadcast ? BROADCAST_PALETTE[i % BROADCAST_PALETTE.length] : segment.color}
-                    stroke={isWinnerSegment ? (isBroadcast ? '#fbf1d6' : '#fde047') : isBroadcast ? 'rgba(235,200,116,0.55)' : 'rgba(255,255,255,0.3)'}
-                    strokeWidth={isWinnerSegment ? '4' : '1.5'}
-                    className={isWinnerSegment ? (isBroadcast ? 'dl-win-glow' : 'filter drop-shadow-[0_0_15px_#fde047]') : ''}
-                  />
-                  {isWinnerSegment && isBroadcast && (
-                    <path d={getSectorPath(i)} fill="rgba(251,241,214,0.16)" pointerEvents="none" />
-                  )}
-
-                  {/* Slice label: along the slice centre line, from the hub outward, ending inside the rim */}
-                  <g transform={`rotate(${midAngle}, ${center}, ${center})`}>
-                    <g transform={`translate(${center}, ${center}) rotate(-90)`} className="dl-wheel-label" data-slice-deg={sliceAngle.toFixed(3)}>
-                      <text
-                        x={radius - WHEEL_RIM_GAP}
-                        y={fit.loanY}
-                        textAnchor="end"
-                        dominantBaseline="central"
-                        fill="#ffffff"
-                        fontWeight="900"
-                        fontSize={fit.fontSize}
-                        letterSpacing="0.04em"
-                        style={{ textShadow: '0 2px 4px rgba(0,0,0,0.9)' }}
-                      >
-                        {segmentLabel}
-                      </text>
-                      {fit.name && (
+                    {/* Slice label: along the slice centre line, from the hub outward, ending inside the rim */}
+                    <g transform={`rotate(${midAngle}, ${center}, ${center})`}>
+                      <g transform={`translate(${center}, ${center}) rotate(-90)`} className="dl-wheel-label" data-slice-deg={sliceAngle.toFixed(3)}>
                         <text
                           x={radius - WHEEL_RIM_GAP}
-                          y={fit.nameY}
+                          y={fit.loanY}
                           textAnchor="end"
                           dominantBaseline="central"
-                          fill={isBroadcast ? '#f4dfa4' : '#fef08a'}
-                          fontWeight="700"
-                          fontSize={fit.nameFontSize}
-                          letterSpacing="0.02em"
-                          style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}
+                          fill="#ffffff"
+                          fontWeight="900"
+                          fontSize={fit.fontSize}
+                          letterSpacing="0.04em"
+                          style={{ textShadow: '0 2px 4px rgba(0,0,0,0.9)' }}
                         >
-                          {fit.name}
+                          {segmentLabel}
                         </text>
-                      )}
+                        {fit.name && (
+                          <text
+                            x={radius - WHEEL_RIM_GAP}
+                            y={fit.nameY}
+                            textAnchor="end"
+                            dominantBaseline="central"
+                            fill={isBroadcast ? '#f4dfa4' : '#fef08a'}
+                            fontWeight="700"
+                            fontSize={fit.nameFontSize}
+                            letterSpacing="0.02em"
+                            style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}
+                          >
+                            {fit.name}
+                          </text>
+                        )}
+                      </g>
                     </g>
                   </g>
-                </g>
-              );
-            })}
+                );
+              })}
 
-            {/* 3D Lighting and Shadow Overlay */}
-            <circle cx={center} cy={center} r={radius} fill="url(#wheelCenterShine)" pointerEvents="none" />
-          </svg>
+              {/* 3D Lighting and Shadow Overlay */}
+              <circle cx={center} cy={center} r={radius} fill="url(#wheelCenterShine)" pointerEvents="none" />
+            </svg>
 
-          {/* Center Medallion (Official BJ Dhanlakshmi Logo) */}
-          <div style={isBroadcast ? { width: medallionPx, height: medallionPx } : undefined} className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 ${isBroadcast ? '' : 'w-20 h-20 sm:w-24 sm:h-24'} rounded-full bg-gradient-to-br from-[#ffec99] via-[#C79A3B] to-[#7c5415] ${isBroadcast ? 'border-[3px] border-[#fbf1d6]' : 'border-4 border-white'} shadow-[0_0_25px_rgba(0,0,0,0.85)] z-20 flex items-center justify-center pointer-events-none select-none`}>
-            <div style={isBroadcast ? { width: Math.round(medallionPx * 0.67), height: Math.round(medallionPx * 0.67) } : undefined} className={`${isBroadcast ? '' : 'w-14 h-14 sm:w-16 sm:h-16'} rounded-full bg-white border-2 border-[#C79A3B] flex items-center justify-center p-1.5 shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] overflow-hidden`}>
-              <img
-                src="/logo_dhanlakshmi_transparent.png"
-                alt="BJ Dhanlakshmi Mahaevents"
-                className="w-full h-full object-contain filter drop-shadow-xs"
-                referrerPolicy="no-referrer"
-              />
+            {/* Center Medallion (Official BJ Dhanlakshmi Logo) */}
+            <div style={isBroadcast ? { width: medallionPx, height: medallionPx } : undefined} className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 ${isBroadcast ? '' : 'w-20 h-20 sm:w-24 sm:h-24'} rounded-full bg-gradient-to-br from-[#ffec99] via-[#C79A3B] to-[#7c5415] ${isBroadcast ? 'border-[3px] border-[#fbf1d6]' : 'border-4 border-white'} shadow-[0_0_25px_rgba(0,0,0,0.85)] z-20 flex items-center justify-center pointer-events-none select-none`}>
+              <div style={isBroadcast ? { width: Math.round(medallionPx * 0.67), height: Math.round(medallionPx * 0.67) } : undefined} className={`${isBroadcast ? '' : 'w-14 h-14 sm:w-16 sm:h-16'} rounded-full bg-white border-2 border-[#C79A3B] flex items-center justify-center p-1.5 shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] overflow-hidden`}>
+                <img
+                  src="/logo_dhanlakshmi_transparent.png"
+                  alt="BJ Dhanlakshmi Mahaevents"
+                  className="w-full h-full object-contain filter drop-shadow-xs"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
             </div>
           </div>
         </div>
+
+        {/* Broadcast: vertical loan-number slider on the RIGHT of the wheel, countdown pill ONLY below */}
+        {isBroadcast ? (
+          <>
+            {showSlotMachine && (
+              <div
+                data-wheel-rail=""
+                data-wheel-slot=""
+                className={wheelSymmetric ? 'justify-self-start shrink-0 z-20' : 'shrink-0 z-20'}
+              >
+                <LoanNumberSlotMachine
+                  winningLoanNumber={effectiveWinningLoanNumber}
+                  candidateLoanNumbers={effectiveCandidateLoanNumbers}
+                  isSpinning={internalSpinning || isSpinning}
+                  spinDurationMs={activeRemainingMs}
+                  hasLanded={hasLanded}
+                  winnerCustomerName={effectiveWinnerCustomerName}
+                  idleMessage={slotMachineIdleMessage}
+                  variant="broadcast"
+                  vertical
+                  showFullLoanNumbers={showFullLoanNumbers}
+                />
+              </div>
+            )}
+          </>
+        ) : null}
       </div>
 
-      {/* Broadcast: the countdown pill directly under the wheel and, under it, the slim loan-number strip
-          (same width as the pill). Both keep their space before / after the spin (hidden), so the layout
-          is the same for every draw whether or not the loan numbers arrived. */}
       {isBroadcast ? (
-        <div data-wheel-under className="mt-8 sm:mt-9 inline-flex flex-col items-stretch z-20 max-w-full">
+        <div data-wheel-under className="mt-7 sm:mt-8 inline-flex flex-col items-center z-20 max-w-full">
           <div
             id="wheel-countdown-badge"
             aria-hidden={!internalSpinning}
@@ -607,14 +647,53 @@ export default function SpinWheel({
             <span className="w-2.5 h-2.5 rounded-full bg-[#ebc874] animate-pulse" />
             <span>Revealing {pluralWord(giftCount ?? 2, 'winner', 'winners')} in <span style={{ fontVariantNumeric: 'tabular-nums', color: '#fffaf0' }}>{countdownSeconds}</span>s</span>
           </div>
-          {/* Width 0 + min-width 100%: the strip takes the pill's width and never widens the column */}
-          <div
-            data-wheel-slot
-            aria-hidden={!showLoanStrip}
-            className={`mt-2 ${showLoanStrip ? '' : 'invisible'}`}
-            style={{ width: 0, minWidth: '100%', height: LOAN_STRIP_HEIGHT }}
-          >
-            {showSlotMachine && hasLoanData && (
+        </div>
+      ) : (
+        <>
+          {/* 25-Second Countdown Status Badge during animation */}
+          {internalSpinning && (
+            <div
+              id="wheel-countdown-badge"
+              className="mt-8 sm:mt-9 px-4 py-1.5 bg-black/85 border border-[#C79A3B] rounded-full text-amber-300 font-black text-xs sm:text-sm tracking-widest shadow-[0_0_15px_rgba(212,175,55,0.4)] animate-pulse flex items-center gap-2 z-20"
+            >
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+              <span>Revealing {pluralWord(giftCount ?? 2, 'winner', 'winners')} in {countdownSeconds}s</span>
+            </div>
+          )}
+
+          {/* Compact Gold Action Button Centered Directly Below the Wheel */}
+          {showSpinButton && (
+            <div className={`${internalSpinning ? 'mt-3 sm:mt-4' : 'mt-10 sm:mt-11'} flex flex-col items-center justify-center z-20 w-full px-4`}>
+              <button
+                id="wheel-spin-button"
+                type="button"
+                onClick={handleSpinButtonClick}
+                disabled={disabled || internalSpinning || isPreparing}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 sm:gap-2.5 bg-gradient-to-r from-[#C79A3B] via-[#E5B54F] to-[#C79A3B] hover:brightness-110 active:scale-95 text-[#071426] font-extrabold px-5 sm:px-7 py-2.5 sm:py-3 rounded-full text-xs sm:text-sm shadow-[0_4px_18px_rgba(199,154,59,0.35)] transition-all hover:scale-[1.03] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer uppercase tracking-wider border border-[#fff3cd] whitespace-nowrap"
+              >
+                {internalSpinning ? (
+                  <>
+                    <RotateCw className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#071426] animate-spin shrink-0" />
+                    <span className="leading-none">{spinningButtonLabel || 'REVEALING WINNER...'}</span>
+                  </>
+                ) : isPreparing ? (
+                  <>
+                    <RotateCw className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#071426] animate-spin shrink-0" />
+                    <span className="leading-none">{preparingText || 'PREPARING DRAW...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <PlayCircle className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#071426] shrink-0" />
+                    <span className="leading-none">{spinButtonLabel || 'SPIN TO REVEAL WINNER'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* 3. Slot-Machine Loan Number Display - Positioned Strictly Below Wheel and Spin Button */}
+          {showSlotMachine && (
+            <div className="w-full max-w-lg mt-4 sm:mt-5 px-2 sm:px-4 z-20">
               <LoanNumberSlotMachine
                 winningLoanNumber={effectiveWinningLoanNumber}
                 candidateLoanNumbers={effectiveCandidateLoanNumbers}
@@ -623,96 +702,35 @@ export default function SpinWheel({
                 hasLanded={hasLanded}
                 winnerCustomerName={effectiveWinnerCustomerName}
                 idleMessage={slotMachineIdleMessage}
-                variant="broadcast"
-                strip
+                variant="default"
                 showFullLoanNumbers={showFullLoanNumbers}
               />
-            )}
-          </div>
-        </div>
-      ) : (
-      <>
-      {/* 25-Second Countdown Status Badge during animation */}
-      {internalSpinning && (
-        <div 
-          id="wheel-countdown-badge"
-          className="mt-8 sm:mt-9 px-4 py-1.5 bg-black/85 border border-[#C79A3B] rounded-full text-amber-300 font-black text-xs sm:text-sm tracking-widest shadow-[0_0_15px_rgba(212,175,55,0.4)] animate-pulse flex items-center gap-2 z-20"
-        >
-          <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-          <span>Revealing {pluralWord(giftCount ?? 2, 'winner', 'winners')} in {countdownSeconds}s</span>
-        </div>
-      )}
-
-      {/* Compact Gold Action Button Centered Directly Below the Wheel */}
-      {showSpinButton && (
-        <div className={`${internalSpinning ? 'mt-3 sm:mt-4' : 'mt-10 sm:mt-11'} flex flex-col items-center justify-center z-20 w-full px-4`}>
-          <button
-            id="wheel-spin-button"
-            type="button"
-            onClick={handleSpinButtonClick}
-            disabled={disabled || internalSpinning || isPreparing}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 sm:gap-2.5 bg-gradient-to-r from-[#C79A3B] via-[#E5B54F] to-[#C79A3B] hover:brightness-110 active:scale-95 text-[#071426] font-extrabold px-5 sm:px-7 py-2.5 sm:py-3 rounded-full text-xs sm:text-sm shadow-[0_4px_18px_rgba(199,154,59,0.35)] transition-all hover:scale-[1.03] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer uppercase tracking-wider border border-[#fff3cd] whitespace-nowrap"
-          >
-            {internalSpinning ? (
-              <>
-                <RotateCw className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#071426] animate-spin shrink-0" />
-                <span className="leading-none">{spinningButtonLabel || 'REVEALING WINNER...'}</span>
-              </>
-            ) : isPreparing ? (
-              <>
-                <RotateCw className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#071426] animate-spin shrink-0" />
-                <span className="leading-none">{preparingText || 'PREPARING DRAW...'}</span>
-              </>
-            ) : (
-              <>
-                <PlayCircle className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-[#071426] shrink-0" />
-                <span className="leading-none">{spinButtonLabel || 'SPIN TO REVEAL WINNER'}</span>
-              </>
-            )}
-          </button>
-        </div>
-      )}
-
-      {/* 3. Slot-Machine Loan Number Display - Positioned Strictly Below Wheel and Spin Button */}
-      {showSlotMachine && (
-        <div className="w-full max-w-lg mt-4 sm:mt-5 px-2 sm:px-4 z-20">
-          <LoanNumberSlotMachine
-            winningLoanNumber={effectiveWinningLoanNumber}
-            candidateLoanNumbers={effectiveCandidateLoanNumbers}
-            isSpinning={internalSpinning || isSpinning}
-            spinDurationMs={activeRemainingMs}
-            hasLanded={hasLanded}
-            winnerCustomerName={effectiveWinnerCustomerName}
-            idleMessage={slotMachineIdleMessage}
-            variant="default"
-            showFullLoanNumbers={showFullLoanNumbers}
-          />
-        </div>
-      )}
-
-      {/* Real-time Status or Winner Callout (only in default/controlRoom mode) */}
-      {hasLanded && activeWinner && !hideWinnerCallout && (
-        <div className="mt-6 px-6 py-3 bg-gradient-to-r from-emerald-600 to-emerald-700 border-2 border-emerald-300 rounded-2xl text-white font-black shadow-[0_0_25px_rgba(16,185,129,0.5)] animate-in zoom-in duration-500 flex flex-col items-center text-center max-w-md w-full">
-          <span className="text-xs uppercase tracking-widest text-emerald-200">Winner Selected!</span>
-          <span className="text-xl tracking-wide text-yellow-300 mt-0.5">{activeWinner.customerName}</span>
-          <div className="flex flex-wrap items-center justify-center gap-2 mt-1.5 text-xs font-mono font-bold">
-            <span className="bg-black/30 px-2.5 py-0.5 rounded border border-white/20 text-white">
-              Coupon: {activeWinner.couponId}
-            </span>
-            <span className="bg-amber-400/20 px-2.5 py-0.5 rounded border border-amber-300/40 text-amber-200">
-              {activeWinner.loanNumber && String(activeWinner.loanNumber).trim()
-                ? `Loan No: ${String(activeWinner.loanNumber).trim()}`
-                : 'Loan No: Not Available'}
-            </span>
-          </div>
-          {prizeName && (
-            <span className="text-xs text-emerald-100 font-semibold mt-1">
-              Won: {prizeName}
-            </span>
+            </div>
           )}
-        </div>
-      )}
-      </>
+
+          {/* Real-time Status or Winner Callout (only in default/controlRoom mode) */}
+          {hasLanded && activeWinner && !hideWinnerCallout && (
+            <div className="mt-6 px-6 py-3 bg-gradient-to-r from-emerald-600 to-emerald-700 border-2 border-emerald-300 rounded-2xl text-white font-black shadow-[0_0_25px_rgba(16,185,129,0.5)] animate-in zoom-in duration-500 flex flex-col items-center text-center max-w-md w-full">
+              <span className="text-xs uppercase tracking-widest text-emerald-200">Winner Selected!</span>
+              <span className="text-xl tracking-wide text-yellow-300 mt-0.5">{activeWinner.customerName}</span>
+              <div className="flex flex-wrap items-center justify-center gap-2 mt-1.5 text-xs font-mono font-bold">
+                <span className="bg-black/30 px-2.5 py-0.5 rounded border border-white/20 text-white">
+                  Coupon: {activeWinner.couponId}
+                </span>
+                <span className="bg-amber-400/20 px-2.5 py-0.5 rounded border border-amber-300/40 text-amber-200">
+                  {activeWinner.loanNumber && String(activeWinner.loanNumber).trim()
+                    ? `Loan No: ${String(activeWinner.loanNumber).trim()}`
+                    : 'Loan No: Not Available'}
+                </span>
+              </div>
+              {prizeName && (
+                <span className="text-xs text-emerald-100 font-semibold mt-1">
+                  Won: {prizeName}
+                </span>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

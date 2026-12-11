@@ -26,6 +26,7 @@ const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8')
 const wf = read('src/pages/admin/HierarchicalDrawWorkflow.tsx');
 const live = read('src/pages/LiveScreen.tsx');
 const wheel = read('src/components/draw/SpinWheel.tsx');
+const slot = read('src/components/draw/LoanNumberSlotMachine.tsx');
 const fit = read('src/components/draw/useWheelFit.ts');
 const css = read('src/styles/draw-tokens.css');
 
@@ -35,12 +36,12 @@ check(/ref=\{wheelStageElRef\}/.test(wf) && /ref=\{wheelContentElRef\}/.test(wf)
 check(!/reservedVertical/.test(wf) && !/setWheelSize/.test(wf), 'operator: no window-constant wheel sizing left');
 check(/useWheelFit\(liveWheelStageRef, liveWheelContentRef/.test(live), 'live wheel sized by useWheelFit from its column');
 check(!/maxWheelFromH/.test(live) && !/setWheelSize/.test(live), 'live: no window-constant wheel sizing left');
-check(/content\.offsetHeight - wheelH/.test(fit) && /W - ringPx \* 2/.test(fit), 'fit = stage height minus the non-wheel height, within the width');
-check(/data-wheel-box/.test(wheel) && /data-wheel-under/.test(wheel), 'SpinWheel marks the wheel box and the block under it');
-check(!/data-wheel-side/.test(wheel) && !/'side'/.test(wheel) && !/'side'/.test(fit) && !/allowSide|wheelLayout/.test(wf),
-  'ONE layout: wheel centred, countdown under it (no side layout anywhere)');
-check(/LOAN_STRIP_HEIGHT/.test(wheel) && /showLoanStrip = showSlotMachine && hasLoanData && internalSpinning/.test(wheel),
-  'loan-number strip under the pill only while spinning, with its space always reserved');
+check(/symmetricWidthLimit/.test(fit) && /pairedWidthLimit/.test(fit) && /heightLimit = H - overheadV/.test(fit), 'fit = stage height minus non-wheel overhead, within centered symmetric / paired width');
+check(/data-wheel-box/.test(wheel) && /data-wheel-row/.test(wheel) && /data-wheel-rail/.test(wheel) && /data-wheel-under/.test(wheel), 'SpinWheel marks wheel row, centered box, right-side vertical rail, and under block');
+check(/gridTemplateColumns:\s*'minmax\(0, 1fr\) auto minmax\(0, 1fr\)'/.test(wheel) && /wheelSymmetric=\{wheelSymmetric\}/.test(wf),
+  'broadcast layout keeps wheel centered with right-side vertical loan rail');
+check(/vertical\?: boolean/.test(slot) && /data-testid="loan-number-vertical-rail"/.test(slot) && /vertical/.test(wheel),
+  'vertical loan-number slider renders on the right side of the wheel instead of under the countdown pill');
 
 console.log('1b. full-viewport grid: header / content / action bar');
 check(/dl-stage dl-stage-bg dl-screen-grid fixed inset-0/.test(wf), 'operator draw screen is the full-viewport grid');

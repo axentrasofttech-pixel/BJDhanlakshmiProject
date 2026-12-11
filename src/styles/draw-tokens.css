@@ -119,8 +119,16 @@
   --dl-dur-base: 280ms;
   --dl-dur-enter: 420ms;
 
+  /* Vertical right-side loan-number reel row height */
+  --dl-vslot-row: 34px;
+
   font-family: var(--dl-font-body);
   color: var(--dl-text-hi);
+}
+@media (min-width: 640px) {
+  .dl-stage {
+    --dl-vslot-row: 44px;
+  }
 }
 
 /* Level accents: Silver / Gold / Platinum / Diamond */
@@ -457,21 +465,21 @@
   color: var(--dl-text-lo);
   opacity: 0.7;
 }
-/* Wheel screens on short viewports: tighter spacing around the stacked wheel (the wheel itself is
-   sized by useWheelFit from what is left). The countdown keeps its reserved space, only smaller. */
+/* Wheel screens on short viewports: tighter spacing around the centered wheel + right-side rail
+   (the wheel itself is sized by useWheelFit from what is left). The countdown keeps its reserved space. */
 @media (max-height: 700px) {
-  .dl-stage [data-wheel-layout='stack'] {
-    padding-top: 22px;
+  .dl-stage {
+    --dl-vslot-row: 38px;
   }
-  .dl-stage [data-wheel-layout='stack'] [data-wheel-under] {
-    margin-top: 16px;
+  .dl-stage [data-wheel-layout] [data-wheel-row] {
+    padding-top: 20px;
   }
-  .dl-stage [data-wheel-layout='stack'] #wheel-countdown-badge {
+  .dl-stage [data-wheel-layout] [data-wheel-under] {
+    margin-top: 14px;
+  }
+  .dl-stage [data-wheel-layout] #wheel-countdown-badge {
     padding: 6px 18px !important;
     font-size: 16px !important;
-  }
-  .dl-stage [data-wheel-layout='stack'] [data-wheel-slot] {
-    margin-top: 6px;
   }
 }
 

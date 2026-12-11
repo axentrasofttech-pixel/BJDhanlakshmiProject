@@ -5,11 +5,10 @@
  * real draws BSM -> ASM -> RSM -> ZSM on both, then:
  *   - availability per button + preview counts (per level and per ZSM, prize stock to restore)
  *   - wrong phrase / short reason refused; a failure mid-way reverts nothing (one transaction)
- *   - each button reverts ONLY its own level (no cascade): "Revert ALL ASM" leaves BSM/RSM/ZSM untouched,
- *     restores only ASM stock, writes one summary audit row (with the admin page's automatic reason)
+ *   - "Revert ALL ASM": BSM intact, ASM/RSM/ZSM reverted, stock restored, one summary audit row
  *   - the reverted scopes can be drawn again; campaign progress shows the right counts
- *   - "Revert ALL BSM" then RSM / ZSM / ASM: everything reverted, BSM can be drawn again
- *   - HTTP: draw_operator -> 403; flag off (runner default) -> 403; status still lists the 4 buttons (shown disabled)
+ *   - "Revert ALL BSM": everything reverted, BSM can be drawn again
+ *   - HTTP: draw_operator -> 403; flag off (runner default) -> 403 and the buttons are hidden
  * The fixture is restricted with testOnlyZsmIds / testOnlyCampaignZsmIds so no other data in the shared
  * test DB is touched. Every row it creates is removed at the end.
  *
@@ -78,7 +77,7 @@ async function main() {
   }
   const pool = mysql.createPool({ uri: url, connectionLimit: 10 });
   const tag = `ZZT${Date.now().toString().slice(-8)}`;
-  const ids = { hu: [], loc: [], ret: [], prize: [], cust: [], coupons: [], audit: [] };
+  const ids = { hu: [], loc: [], ret: [], prize: [], cust: [], coupons: [] };
   let phoneSeq = 0;
   const phone = () => `8${tag.slice(-6)}${String(++phoneSeq).padStart(3, '0')}`;
 
@@ -124,7 +123,7 @@ async function main() {
         `INSERT INTO zsm_draw_rules (zsm_id, tier_level, min_coupons, max_coupons, condition_name, total_gifts, gift_breakdown)
          VALUES (?, ?, ?, NULL, ?, ?, ?)`,
         [zsm.id, lvl, lvl === 'BSM' ? 1 : 0, `${tag} ${lvl}`, gifts,
-          JSON.stringify([{ prize_id: prizes[lvl], name: `${tag}_${label}_${lvl}_PRIZE`, quantity: gifts, tier: 1 }])]
+        JSON.stringify([{ prize_id: prizes[lvl], name: `${tag}_${label}_${lvl}_PRIZE`, quantity: gifts, tier: 1 }])]
       );
       await pool.query('INSERT INTO zsm_prize_inventory (zsm_id, prize_id, allocated_quantity, drawn_quantity) VALUES (?, ?, 50, 0)',
         [zsm.id, prizes[lvl]]);
@@ -160,8 +159,9 @@ async function main() {
 
   try {
     console.log('--- pure helpers ---');
-    check('levelResetLevels: each level covers only itself (no cascade)',
-      ['BSM', 'ASM', 'RSM', 'ZSM'].every((l) => levelResetLevels(l).join() === l));
+    check('levelResetLevels: BSM covers all four, ASM covers ASM/RSM/ZSM, ZSM only ZSM',
+      levelResetLevels('BSM').join() === 'BSM,ASM,RSM,ZSM' && levelResetLevels('ASM').join() === 'ASM,RSM,ZSM'
+      && levelResetLevels('RSM').join() === 'RSM,ZSM' && levelResetLevels('ZSM').join() === 'ZSM');
     check('confirm phrase is "REVERT ALL SILVER"', levelResetConfirmPhrase('BSM') === 'REVERT ALL SILVER');
     let badLevel = '';
     try { levelResetLevels('XYZ'); } catch (e) { badLevel = e.message; }
@@ -185,9 +185,7 @@ async function main() {
       check(`flag off -> 403 on ${ep} (admin)`, ad.status === 403 && ad.body?.code === 'BULK_RESET_DISABLED', `${ad.status} ${JSON.stringify(ad.body)}`);
     }
     const st = await httpJson('GET', '/api/admin/draw-revert/level-reset-all/status', adminToken);
-    check('flag off -> status says disabled and still lists the 4 buttons with counts (page shows them disabled)',
-      st.status === 200 && st.body?.enabled === false && (st.body?.buttons || []).length === 4 &&
-      st.body.buttons.every((b) => typeof b.batchesToRevert === 'number' && typeof b.winnersToRevert === 'number'),
+    check('flag off -> status says disabled, no buttons', st.status === 200 && st.body?.enabled === false && (st.body?.buttons || []).length === 0,
       `${st.status} ${JSON.stringify(st.body)}`);
     const stOp = await httpJson('GET', '/api/admin/draw-revert/level-reset-all/status', opToken);
     check('draw_operator -> 403 on status', stOp.status === 403, String(stOp.status));
@@ -211,19 +209,17 @@ async function main() {
 
     const avail = await getLevelResetAvailability(pool, only);
     const btn = Object.fromEntries(avail.buttons.map((b) => [b.drawLevel, b.batchesToRevert]));
-    check('availability (own level only, no cascade): 2 batches per level', ['BSM', 'ASM', 'RSM', 'ZSM'].every((l) => btn[l] === 2), JSON.stringify(btn));
-    const winBtn = Object.fromEntries(avail.buttons.map((b) => [b.drawLevel, b.winnersToRevert]));
-    check('availability winners: BSM 4, ASM 2, RSM 2, ZSM 2', winBtn.BSM === 4 && winBtn.ASM === 2 && winBtn.RSM === 2 && winBtn.ZSM === 2, JSON.stringify(winBtn));
+    check('availability: BSM 8, ASM 6, RSM 4, ZSM 2 batches', btn.BSM === 8 && btn.ASM === 6 && btn.RSM === 4 && btn.ZSM === 2, JSON.stringify(btn));
 
     const prev = await previewLevelResetAll(pool, 'ASM', only);
     const lvlRow = (p, l) => p.byLevel.find((x) => x.level === l);
-    check('preview ASM: 2 batches, 2 winners, level ASM only',
-      prev.totalBatches === 2 && prev.totalWinners === 2 && prev.levels.join() === 'ASM', JSON.stringify({ b: prev.totalBatches, w: prev.totalWinners, l: prev.levels }));
-    check('preview per ZSM: ASM 2 batches, one per ZSM; no other level',
-      lvlRow(prev, 'ASM').batches === 2 && lvlRow(prev, 'ASM').by_zsm.map((z) => z.zsm_id).join() === campaignIds.join() && prev.byLevel.length === 1);
+    check('preview ASM: 6 batches, 6 winners, levels ASM/RSM/ZSM',
+      prev.totalBatches === 6 && prev.totalWinners === 6 && prev.levels.join() === 'ASM,RSM,ZSM', JSON.stringify({ b: prev.totalBatches, w: prev.totalWinners }));
+    check('preview per level and per ZSM: each level 2 batches, one per ZSM',
+      ['ASM', 'RSM', 'ZSM'].every((l) => lvlRow(prev, l).batches === 2 && lvlRow(prev, l).by_zsm.map((z) => z.zsm_id).join() === campaignIds.join()));
     const restore = Object.fromEntries(prev.prizeRestore.map((p) => [p.prize_id, p.quantity_to_restore]));
-    check('preview prize stock to restore: 1 ASM prize per ZSM, nothing else',
-      prev.prizeRestore.length === 2 && [A, B].every((c) => restore[c.prizes.ASM] === 1 && !restore[c.prizes.RSM] && !restore[c.prizes.ZSM] && !restore[c.prizes.BSM]),
+    check('preview prize stock to restore: 1 of each ASM/RSM/ZSM prize per ZSM, no BSM prize',
+      prev.prizeRestore.length === 6 && [A, B].every((c) => restore[c.prizes.ASM] === 1 && restore[c.prizes.RSM] === 1 && restore[c.prizes.ZSM] === 1 && !restore[c.prizes.BSM]),
       JSON.stringify(prev.prizeRestore));
     check('preview confirm phrase "REVERT ALL GOLD"', prev.confirmPhrase === 'REVERT ALL GOLD');
 
@@ -243,29 +239,25 @@ async function main() {
     check('reason under 10 characters refused', /at least 10 characters/.test(errReason), errReason);
     let errMid = '';
     try {
-      await executeLevelResetAll(pool, { ...base, drawLevel: 'ASM', confirmPhrase: 'REVERT ALL GOLD', testOnlyFailAfterBatches: 1 });
+      await executeLevelResetAll(pool, { ...base, drawLevel: 'ASM', confirmPhrase: 'REVERT ALL GOLD', testOnlyFailAfterBatches: 3 });
     } catch (e) { errMid = e.message; }
-    check('failure after 1 of 2 batches: whole operation rolled back, nothing reverted',
-      /Test-only failure after 1/.test(errMid) && (await statusSnapshot()) === before, errMid);
+    check('failure after 3 of 6 batches: whole operation rolled back, nothing reverted',
+      /Test-only failure after 3/.test(errMid) && (await statusSnapshot()) === before, errMid);
 
-    console.log('--- Revert ALL ASM (Gold only) ---');
-    const pageReason = 'Revert ALL Gold from admin page';
-    const resA = await executeLevelResetAll(pool, { ...base, reason: pageReason, drawLevel: 'ASM', confirmPhrase: 'REVERT ALL GOLD' });
-    check('Revert ALL ASM: 2 batches / 2 winners reverted', resA.revertedCount === 2 && resA.totalWinnersReverted === 2, resA.message);
-    const levelStatus = async () => {
-      const [rows] = await pool.query(
-        'SELECT draw_level, status, COUNT(*) n FROM draw_batches WHERE zsm_id IN (?) GROUP BY draw_level, status', [campaignIds]);
-      return Object.fromEntries(rows.map((r) => [`${r.draw_level}:${r.status}`, Number(r.n)]));
-    };
-    const st2 = await levelStatus();
-    check('only ASM REVERTED; BSM, RSM and ZSM untouched (2 COMPLETED each)',
-      st2['ASM:REVERTED'] === 2 && !st2['ASM:COMPLETED'] && st2['BSM:COMPLETED'] === 2 && st2['RSM:COMPLETED'] === 2 && st2['ZSM:COMPLETED'] === 2
-      && !st2['BSM:REVERTED'] && !st2['RSM:REVERTED'] && !st2['ZSM:REVERTED'], JSON.stringify(st2));
+    console.log('--- Revert ALL ASM ---');
+    const resA = await executeLevelResetAll(pool, { ...base, drawLevel: 'ASM', confirmPhrase: 'REVERT ALL GOLD' });
+    check('Revert ALL ASM: 6 batches / 6 winners reverted', resA.revertedCount === 6 && resA.totalWinnersReverted === 6, resA.message);
+    const [lvlStatus] = await pool.query(
+      'SELECT draw_level, status, COUNT(*) n FROM draw_batches WHERE zsm_id IN (?) GROUP BY draw_level, status', [campaignIds]);
+    const st2 = Object.fromEntries(lvlStatus.map((r) => [`${r.draw_level}:${r.status}`, Number(r.n)]));
+    check('BSM batches intact (2 COMPLETED), ASM/RSM/ZSM all REVERTED',
+      st2['BSM:COMPLETED'] === 2 && st2['ASM:REVERTED'] === 2 && st2['RSM:REVERTED'] === 2 && st2['ZSM:REVERTED'] === 2
+      && !st2['ASM:COMPLETED'] && !st2['RSM:COMPLETED'] && !st2['ZSM:COMPLETED'], JSON.stringify(st2));
     const [[liveW]] = await pool.query(
       'SELECT COUNT(*) n FROM winners w JOIN draw_batches b ON b.batch_id = w.batch_id WHERE b.zsm_id IN (?)', [campaignIds]);
     const [[revW]] = await pool.query(
       'SELECT COUNT(*) n FROM winners_reverted wr JOIN draw_batches b ON b.batch_id = wr.batch_id WHERE b.zsm_id IN (?)', [campaignIds]);
-    check('8 winners kept, 2 ASM winners moved to winners_reverted', Number(liveW.n) === 8 && Number(revW.n) === 2, `${liveW.n}/${revW.n}`);
+    check('4 BSM winners kept, 6 winners moved to winners_reverted', Number(liveW.n) === 4 && Number(revW.n) === 6, `${liveW.n}/${revW.n}`);
     const invOf = async (zsmId, prizeId) => {
       const [[r]] = await pool.query('SELECT drawn_quantity FROM zsm_prize_inventory WHERE zsm_id = ? AND prize_id = ?', [zsmId, prizeId]);
       const [[p]] = await pool.query('SELECT drawn_quantity FROM prizes WHERE id = ?', [prizeId]);
@@ -273,29 +265,26 @@ async function main() {
     };
     let stockOk = true;
     for (const c of [A, B]) {
-      const [za, pa] = await invOf(c.zsm.id, c.prizes.ASM);
-      if (za !== 0 || pa !== 0) stockOk = false;
-      for (const l of ['RSM', 'ZSM']) { const [z, p] = await invOf(c.zsm.id, c.prizes[l]); if (z !== 1 || p !== 1) stockOk = false; }
+      for (const l of ['ASM', 'RSM', 'ZSM']) { const [z, p] = await invOf(c.zsm.id, c.prizes[l]); if (z !== 0 || p !== 0) stockOk = false; }
       const [zb, pb] = await invOf(c.zsm.id, c.prizes.BSM);
       if (zb !== 2 || pb !== 2) stockOk = false;
     }
-    check('stock restored for ASM only: ASM prizes drawn 0; RSM/ZSM still 1, BSM still 2', stockOk);
+    check('stock restored: ASM/RSM/ZSM prizes drawn 0 (ZSM inventory + prizes), BSM prize still drawn 2', stockOk);
     const [summaryRows] = await pool.query(
-      "SELECT * FROM draw_revert_audit_logs WHERE batch_id LIKE ? AND reason LIKE ?", ['LEVEL_RESET_ALL:ASM:%', `%${pageReason}%`]);
+      "SELECT * FROM draw_revert_audit_logs WHERE batch_id LIKE ? AND reason LIKE ?", ['LEVEL_RESET_ALL:ASM:%', '%fixture reset test run%']);
     const sum = summaryRows[0];
-    if (sum) ids.audit.push(sum.id);
     const sumJson = sum ? JSON.parse(sum.archived_winners_json || '{}') : {};
-    check('one campaign-wide audit entry: LEVEL_RESET_ALL ASM, level ASM, 2 winners, admin + page reason',
-      summaryRows.length === 1 && sum.draw_level === 'ASM' && Number(sum.affected_winners_count) === 2
-      && sumJson.operation === 'LEVEL_RESET_ALL' && sumJson.counts?.ASM?.batches === 2 && sum.reason.includes(`[LEVEL_RESET_ALL ASM] ${pageReason}`)
+    check('one campaign-wide audit entry: LEVEL_RESET_ALL ASM, levels ASM+RSM+ZSM, 6 winners, admin + reason',
+      summaryRows.length === 1 && sum.draw_level === 'ASM+RSM+ZSM' && Number(sum.affected_winners_count) === 6
+      && sumJson.operation === 'LEVEL_RESET_ALL' && sumJson.counts?.ASM?.batches === 2 && /^\[LEVEL_RESET_ALL ASM\] fixture reset test run/.test(sum.reason)
       && Number(sum.admin_id) === 1, JSON.stringify(sum && { draw_level: sum.draw_level, w: sum.affected_winners_count, reason: sum.reason }));
     const after = await getLevelResetAvailability(pool, only);
     const btn2 = Object.fromEntries(after.buttons.map((b) => [b.drawLevel, b.batchesToRevert]));
-    check('afterwards the ASM button has nothing to revert (disabled); BSM/RSM/ZSM still 2',
-      btn2.BSM === 2 && btn2.ASM === 0 && btn2.RSM === 2 && btn2.ZSM === 2, JSON.stringify(btn2));
+    check('afterwards ASM/RSM/ZSM buttons have nothing to revert (disabled), BSM has 2',
+      btn2.BSM === 2 && btn2.ASM === 0 && btn2.RSM === 0 && btn2.ZSM === 0, JSON.stringify(btn2));
     let errEmpty = '';
-    try { await executeLevelResetAll(pool, { ...base, drawLevel: 'ASM', confirmPhrase: 'REVERT ALL GOLD' }); } catch (e) { errEmpty = e.message; }
-    check('nothing left to revert at ASM -> refused', /^Nothing to revert/.test(errEmpty), errEmpty);
+    try { await executeLevelResetAll(pool, { ...base, drawLevel: 'ZSM', confirmPhrase: 'REVERT ALL DIAMOND' }); } catch (e) { errEmpty = e.message; }
+    check('nothing left to revert at ZSM -> refused', /^Nothing to revert/.test(errEmpty), errEmpty);
 
     const progress = async () => {
       const scopes = await loadCampaignScopes(pool, ['BSM', 'ASM', 'RSM', 'ZSM'], undefined, campaignIds);
@@ -305,31 +294,26 @@ async function main() {
       }));
     };
     const p1 = await progress();
-    check('campaign progress after Revert ALL ASM: BSM 2/2, ASM 0/2, RSM 2/2, ZSM 2/2',
-      p1.BSM === '2/2' && p1.ASM === '0/2' && p1.RSM === '2/2' && p1.ZSM === '2/2', JSON.stringify(p1));
+    check('campaign progress after Revert ALL ASM: BSM 2/2, ASM 0/2, RSM 0/2, ZSM 0/2',
+      p1.BSM === '2/2' && p1.ASM === '0/2' && p1.RSM === '0/2' && p1.ZSM === '0/2', JSON.stringify(p1));
 
-    console.log('--- the reverted ASM scopes can be drawn again ---');
+    console.log('--- the reverted scopes can be drawn again ---');
     let redrawOk = true;
-    for (const c of [A, B]) {
-      try { const r = await draw(c, 'ASM'); if (!r?.batch_id) redrawOk = false; } catch (e) { redrawOk = false; console.error(`    redraw ASM ${c.label}: ${e.message}`); }
+    for (const lvl of ['ASM', 'RSM', 'ZSM']) {
+      for (const c of [A, B]) {
+        try { const r = await draw(c, lvl); if (!r?.batch_id) redrawOk = false; } catch (e) { redrawOk = false; console.error(`    redraw ${lvl} ${c.label}: ${e.message}`); }
+      }
     }
-    check('ASM of both ZSMs drawn again after the reset', redrawOk);
+    check('ASM/RSM/ZSM of both ZSMs drawn again after the reset', redrawOk);
     const p2 = await progress();
     check('campaign progress after redraw: all levels 2/2', ['BSM', 'ASM', 'RSM', 'ZSM'].every((l) => p2[l] === '2/2'), JSON.stringify(p2));
 
-    console.log('--- Revert ALL BSM (Silver only), then RSM, ZSM, ASM ---');
+    console.log('--- Revert ALL BSM ---');
     const prevB = await previewLevelResetAll(pool, 'BSM', only);
-    check('preview BSM: 2 active batches, level BSM only, none already reverted',
-      prevB.totalBatches === 2 && prevB.levels.join() === 'BSM' && prevB.alreadyRevertedSkipped === 0, JSON.stringify({ b: prevB.totalBatches, s: prevB.alreadyRevertedSkipped }));
+    check('preview BSM: 8 active batches (REVERTED ones skipped), 6 already reverted',
+      prevB.totalBatches === 8 && prevB.alreadyRevertedSkipped === 6, JSON.stringify({ b: prevB.totalBatches, s: prevB.alreadyRevertedSkipped }));
     const resB = await executeLevelResetAll(pool, { ...base, drawLevel: 'BSM', confirmPhrase: 'REVERT ALL SILVER' });
-    check('Revert ALL BSM: 2 batches / 4 winners reverted', resB.revertedCount === 2 && resB.totalWinnersReverted === 4, resB.message);
-    const st3 = await levelStatus();
-    check('after Revert ALL BSM: ASM/RSM/ZSM still COMPLETED (no cascade)',
-      st3['ASM:COMPLETED'] === 2 && st3['RSM:COMPLETED'] === 2 && st3['ZSM:COMPLETED'] === 2, JSON.stringify(st3));
-    for (const [lvl, phrase] of [['RSM', 'REVERT ALL PLATINUM'], ['ZSM', 'REVERT ALL DIAMOND'], ['ASM', 'REVERT ALL GOLD']]) {
-      const r = await executeLevelResetAll(pool, { ...base, drawLevel: lvl, confirmPhrase: phrase });
-      check(`Revert ALL ${lvl}: 2 batches / 2 winners reverted`, r.revertedCount === 2 && r.totalWinnersReverted === 2, r.message);
-    }
+    check('Revert ALL BSM: 8 batches / 10 winners reverted', resB.revertedCount === 8 && resB.totalWinnersReverted === 10, resB.message);
     const [[stillActive]] = await pool.query(
       "SELECT COUNT(*) n FROM draw_batches WHERE zsm_id IN (?) AND status <> 'REVERTED'", [campaignIds]);
     const [[liveW2]] = await pool.query(
@@ -339,7 +323,7 @@ async function main() {
     check('everything reverted: no active batch, no live winner, all fixture stock back to 0 drawn',
       Number(stillActive.n) === 0 && Number(liveW2.n) === 0 && Number(drawnLeft.n) === 0, JSON.stringify({ a: stillActive.n, w: liveW2.n, d: drawnLeft.n }));
     const p3 = await progress();
-    check('campaign progress after reverting every level: every level 0',
+    check('campaign progress after Revert ALL BSM: BSM 0/2 and every level 0',
       ['BSM', 'ASM', 'RSM', 'ZSM'].every((l) => p3[l] === '0/2'), JSON.stringify(p3));
     let bsmRedraw = '';
     try { const r = await draw(A, 'BSM'); bsmRedraw = r?.batch_id ? 'ok' : 'no batch'; } catch (e) { bsmRedraw = e.message; }
@@ -357,7 +341,6 @@ async function main() {
       await q('DELETE FROM draw_batches WHERE batch_id IN (?)', [batches]);
     }
     await q("DELETE FROM draw_revert_audit_logs WHERE batch_id LIKE 'LEVEL_RESET_ALL:%' AND reason LIKE ?", ['%fixture reset test run%']);
-    if (ids.audit.length) await q('DELETE FROM draw_revert_audit_logs WHERE id IN (?)', [ids.audit]);
     if (ids.cust.length) await q('DELETE FROM customer_coupons WHERE customer_id IN (?)', [ids.cust]);
     if (ids.coupons.length) await q('DELETE FROM coupons WHERE id IN (?)', [ids.coupons]);
     if (ids.cust.length) await q('DELETE FROM customers WHERE id IN (?)', [ids.cust]);

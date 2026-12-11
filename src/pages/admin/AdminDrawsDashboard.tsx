@@ -1668,8 +1668,8 @@ export function AdminDrawsDashboard() {
                     key={lvl}
                     onClick={() => setHistoryLevelFilter(lvl)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${historyLevelFilter === lvl
-                        ? 'bg-[#C79A3B] text-[#0B1F3A] shadow-xs'
-                        : 'bg-white/10 text-white/80 hover:bg-white/20'
+                      ? 'bg-[#C79A3B] text-[#0B1F3A] shadow-xs'
+                      : 'bg-white/10 text-white/80 hover:bg-white/20'
                       }`}
                   >
                     {lvl === 'ALL' ? 'All Levels' : levelLabel(lvl)}
@@ -1714,8 +1714,8 @@ export function AdminDrawsDashboard() {
                   <div
                     key={batch.id || batch.batch_id}
                     className={`bg-white rounded-2xl p-4 sm:p-5 border transition hover:shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4 ${isLatest
-                        ? 'border-[#C79A3B] ring-2 ring-[#C79A3B]/20 bg-gradient-to-r from-amber-50/30 via-white to-white'
-                        : 'border-slate-200 hover:border-slate-300'
+                      ? 'border-[#C79A3B] ring-2 ring-[#C79A3B]/20 bg-gradient-to-r from-amber-50/30 via-white to-white'
+                      : 'border-slate-200 hover:border-slate-300'
                       }`}
                   >
                     {/* Left Info */}
@@ -1981,8 +1981,10 @@ export function AdminDrawsDashboard() {
   // Full-viewport wheel stage (same grid as the operator draw screen): wheel = largest circle that fits
   const legacyWheelStageRef = useRef<HTMLElement | null>(null);
   const legacyWheelContentRef = useRef<HTMLDivElement | null>(null);
-  const { size: legacyWheelSize } = useWheelFit(legacyWheelStageRef, legacyWheelContentRef, {
+  const { size: legacyWheelSize, symmetric: legacyWheelSymmetric } = useWheelFit(legacyWheelStageRef, legacyWheelContentRef, {
     active: Boolean(activeBatch) && !batchCompleted,
+    allowSymmetric: true,
+    hasRail: true,
     initial: 440,
   });
 
@@ -2088,7 +2090,7 @@ export function AdminDrawsDashboard() {
           >
             <div
               ref={legacyWheelContentRef}
-              className="flex flex-col items-center justify-center w-full max-w-4xl"
+              className="flex flex-col items-center justify-center w-full max-w-[1440px]"
             >
               <div className="text-center mb-2 shrink-0 max-w-full">
                 <span className="dl-eyebrow" style={{ color: 'var(--dl-accent)' }}>
@@ -2109,6 +2111,7 @@ export function AdminDrawsDashboard() {
                   isSpinning={isSpinning}
                   onSpinEnd={handleSpinEnd}
                   size={legacyWheelSize}
+                  wheelSymmetric={legacyWheelSymmetric}
                   variant="broadcast"
                   prizeName={activeBatch.scope_name}
                   spinDurationMs={25000}
@@ -2574,12 +2577,12 @@ export function AdminDrawsDashboard() {
                           <td className="text-center">
                             <span
                               className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${b.status === 'COMPLETED'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  : b.status === 'REVERTED'
-                                    ? 'bg-slate-100 text-slate-700 border-slate-300'
-                                    : b.status === 'FAILED'
-                                      ? 'bg-red-50 text-red-800 border-red-200'
-                                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : b.status === 'REVERTED'
+                                  ? 'bg-slate-100 text-slate-700 border-slate-300'
+                                  : b.status === 'FAILED'
+                                    ? 'bg-red-50 text-red-800 border-red-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
                                 }`}
                             >
                               {b.status}
@@ -3523,10 +3526,10 @@ export function AdminDrawsDashboard() {
                         <div
                           key={scope.scope_id}
                           className={`ld-card overflow-hidden flex flex-col justify-between ${hasActiveBatch
-                              ? 'border-amber-400 ring-2 ring-amber-400/20'
-                              : isLocked
-                                ? 'border-red-200 bg-red-50/10'
-                                : 'hover:border-[#cdd2dd] hover:shadow-md'
+                            ? 'border-amber-400 ring-2 ring-amber-400/20'
+                            : isLocked
+                              ? 'border-red-200 bg-red-50/10'
+                              : 'hover:border-[#cdd2dd] hover:shadow-md'
                             }`}
                         >
                           {/* Scope Header */}
@@ -3749,8 +3752,8 @@ export function AdminDrawsDashboard() {
                             type="button"
                             onClick={() => setBsmSelectedConditionIndex(idx)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap ${isSelected
-                                ? 'bg-[#1a5fb4] text-white shadow-sm ring-2 ring-[#1a5fb4]/20'
-                                : 'bg-[#f1f3f8] hover:bg-[#e4e7ee] text-[#0f2040]'
+                              ? 'bg-[#1a5fb4] text-white shadow-sm ring-2 ring-[#1a5fb4]/20'
+                              : 'bg-[#f1f3f8] hover:bg-[#e4e7ee] text-[#0f2040]'
                               }`}
                           >
                             <span>Condition {idx + 1}: {label}</span>
@@ -4026,8 +4029,8 @@ export function AdminDrawsDashboard() {
                       key={chip.id}
                       onClick={() => setWhyNotFilter(chip.id as any)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${whyNotFilter === chip.id
-                          ? 'bg-[#0f2040] text-white shadow-sm'
-                          : 'bg-[#f1f3f8] hover:bg-[#e4e7ee] text-[#0f2040]'
+                        ? 'bg-[#0f2040] text-white shadow-sm'
+                        : 'bg-[#f1f3f8] hover:bg-[#e4e7ee] text-[#0f2040]'
                         }`}
                     >
                       {chip.label}
@@ -4361,8 +4364,8 @@ export function AdminDrawsDashboard() {
                         type="button"
                         onClick={() => setTestCouponsCount(preset)}
                         className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${testCouponsCount === preset
-                            ? 'bg-purple-600 text-white'
-                            : 'bg-[#f1f3f8] hover:bg-[#e4e7ee] text-[#0f2040]'
+                          ? 'bg-purple-600 text-white'
+                          : 'bg-[#f1f3f8] hover:bg-[#e4e7ee] text-[#0f2040]'
                           }`}
                         disabled={isIssuingTestCoupons}
                       >
@@ -4595,11 +4598,10 @@ export function AdminDrawsDashboard() {
                         key={code}
                         type="button"
                         onClick={() => setDataIssuesTypeFilter(code)}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition ${
-                          dataIssuesTypeFilter === code
-                            ? 'bg-[#0f2040] text-white'
-                            : 'bg-white border border-[#e4e7ee] text-[#0f2040] hover:bg-slate-100'
-                        }`}
+                        className={`px-2.5 py-1 rounded-lg font-bold transition ${dataIssuesTypeFilter === code
+                          ? 'bg-[#0f2040] text-white'
+                          : 'bg-white border border-[#e4e7ee] text-[#0f2040] hover:bg-slate-100'
+                          }`}
                       >
                         {label}
                       </button>
