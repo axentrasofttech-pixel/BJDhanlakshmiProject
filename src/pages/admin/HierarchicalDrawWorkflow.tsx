@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { SoundBlockedDot, primeAudio, useAudioUnlock } from '../../hooks/useAudioUnlock';
+import { useAutoScrollAnnouncement } from '../../hooks/useAutoScrollAnnouncement';
 import { io, Socket } from 'socket.io-client';
 import {
   Trophy,
@@ -559,6 +560,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   // and DRAW button keep their size; the wheel takes the rest), so nothing scrolls at any size.
   const wheelStageElRef = useRef<HTMLElement | null>(null);
   const wheelContentElRef = useRef<HTMLDivElement | null>(null);
+  const winnersScrollRef = useRef<HTMLDivElement | null>(null);
   const wheelScreenActive = stage === 'WHEEL_READY' && Boolean(activeBatch) && !activeBatch?.isCompleted;
   const { size: wheelSize, symmetric: wheelSymmetric } = useWheelFit(wheelStageElRef, wheelContentElRef, {
     active: wheelScreenActive,
@@ -1895,6 +1897,19 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   // Every hook stays ABOVE the early returns below (thank-you preview, draw-key screen): a hook after
   // them changed the hook count at draw-key login and crashed the page (React error #310).
   const winnersList: any[] = useMemo(() => sortWinnersForDisplay(activeBatch?.revealedWinners || []), [activeBatch?.revealedWinners]);
+  const winnersAutoScrollContentKey =
+    stage === 'WINNERS_SCREEN' && activeBatch?.isCompleted && winnersList.length > 0
+      ? `${activeBatch.batchId || 'winners'}:${winnersList.length}:${winnersList[0]?.coupon_id || ''}:${winnersList[winnersList.length - 1]?.coupon_id || ''}`
+      : '';
+  useAutoScrollAnnouncement(winnersScrollRef, {
+    enabled:
+      !previewThankYou &&
+      stage === 'WINNERS_SCREEN' &&
+      Boolean(activeBatch?.isCompleted) &&
+      !revealMode &&
+      !showLocationPopup,
+    contentKey: winnersAutoScrollContentKey,
+  });
 
   if (previewThankYou) {
     return (
@@ -2238,7 +2253,11 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
             </div>
 
             {/* Complete Winners List Grid — Readable from a Distance */}
-            <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 sm:px-8 lg:px-12 py-5">
+            <div
+              ref={winnersScrollRef}
+              data-testid="winners-scroll-container"
+              className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 sm:px-8 lg:px-12 py-5"
+            >
               <div className={winnerGridClass}>
                 {winnersList.map((w: any, idx: number) => (
                   <div

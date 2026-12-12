@@ -237,7 +237,7 @@ async function runRegressionSuite() {
       const preview = previewRes.data?.preview;
       const pass = preview?.is_locked === true &&
         (preview?.lock_reason?.includes('belongs to Diamond') ||
-         preview?.lock_reason?.includes('authorized Diamond hierarchy'));
+          preview?.lock_reason?.includes('authorized Diamond hierarchy'));
 
       recordTest(5, 'Coupons outside Diamond1 authorized scope do not count (IDOR protection)', pass,
         `Attempting to use Location #${loc472.id} (ZSM ${loc472.zsm_id}) with ZSM ${DIAMOND1_ZSM_ID} -> is_locked: ${preview?.is_locked}, reason: "${preview?.lock_reason}"`);

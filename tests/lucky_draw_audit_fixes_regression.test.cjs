@@ -346,7 +346,7 @@ async function runRegressionSuite() {
       'Cross-ZSM Boundary',
       'Previewing location of ZSM 2 under ZSM 1 is safely locked with explicit error reason',
       crossZsmPreviewRes.data?.preview?.is_locked === true &&
-        crossZsmPreviewRes.data?.preview?.lock_reason?.includes('belongs to ZSM #589'),
+      crossZsmPreviewRes.data?.preview?.lock_reason?.includes('belongs to ZSM #589'),
       `Locked: ${crossZsmPreviewRes.data?.preview?.is_locked}, Reason: ${crossZsmPreviewRes.data?.preview?.lock_reason}`
     );
 
@@ -362,7 +362,7 @@ async function runRegressionSuite() {
       'Cross-ZSM Boundary',
       'Batch creation on cross-ZSM location rejected with 400 Bad Request',
       crossZsmBatchRes.statusCode === 400 &&
-        crossZsmBatchRes.data?.message?.includes('belongs to ZSM #589'),
+      crossZsmBatchRes.data?.message?.includes('belongs to ZSM #589'),
       `Status: ${crossZsmBatchRes.statusCode}, Message: ${crossZsmBatchRes.data?.message}`
     );
 
@@ -450,7 +450,7 @@ async function runRegressionSuite() {
     const batch1Id = concurrentReq1.data?.batch_id;
     const batch2Id = concurrentReq2.data?.batch_id;
     const recoveredCorrectly = (batch1Id && batch2Id && batch1Id === batch2Id) ||
-                               Boolean(concurrentReq1.data?.recovered || concurrentReq2.data?.recovered);
+      Boolean(concurrentReq1.data?.recovered || concurrentReq2.data?.recovered);
 
     recordTest(
       5,
@@ -544,7 +544,7 @@ async function runRegressionSuite() {
       'ZSM 2 Lock Enforcement',
       'Scope under ZSM 2 with < 2,000 coupons is locked with clear 2,000-coupon lock reason',
       belowThresholdZsm2Scope && belowThresholdZsm2Scope.is_locked === true &&
-        belowThresholdZsm2Scope.lock_reason?.includes('2,000 issued coupons required for this ZSM'),
+      belowThresholdZsm2Scope.lock_reason?.includes('2,000 issued coupons required for this ZSM'),
       `Scope: ${belowThresholdZsm2Scope?.scope_name}, Reason: ${belowThresholdZsm2Scope?.lock_reason}`
     );
 
@@ -561,7 +561,7 @@ async function runRegressionSuite() {
         'ZSM 2 Batch Blocked',
         'Backend strictly blocks batch creation for ZSM 2 scope with < 2,000 coupons',
         blockedBatchRes.statusCode === 400 &&
-          blockedBatchRes.data?.message?.includes('2,000 issued coupons required for this ZSM'),
+        blockedBatchRes.data?.message?.includes('2,000 issued coupons required for this ZSM'),
         `Status: ${blockedBatchRes.statusCode}, Message: ${blockedBatchRes.data?.message}`
       );
     }
@@ -586,13 +586,13 @@ async function runRegressionSuite() {
   } finally {
     if (dbConn) {
       // Clean up test batches created during tests
-      await dbConn.query("DELETE FROM winners WHERE batch_id LIKE 'BATCH_BSM_1_%' OR batch_id LIKE 'BATCH_BSM_274_%' OR coupon_id LIKE 'CPN-CONC-%'").catch(() => {});
-      await dbConn.query("DELETE FROM draw_batches WHERE batch_id LIKE 'BATCH_BSM_1_%' OR batch_id LIKE 'BATCH_BSM_274_%' OR batch_id LIKE '%CONC%'").catch(() => {});
-      await dbConn.query('DELETE FROM customer_coupons WHERE coupon_id LIKE "CPN-CONC-%"').catch(() => {});
-      await dbConn.query('DELETE FROM coupons WHERE id LIKE "CPN-CONC-%"').catch(() => {});
-      await dbConn.query('DELETE FROM customers WHERE mobile LIKE "97990000%"').catch(() => {});
-      await dbConn.query('DELETE FROM retailers WHERE shop_name = "Shop Concurrency"').catch(() => {});
-      await dbConn.query('DELETE FROM locations WHERE location_name = "TEST_LOC_CONCURRENCY"').catch(() => {});
+      await dbConn.query("DELETE FROM winners WHERE batch_id LIKE 'BATCH_BSM_1_%' OR batch_id LIKE 'BATCH_BSM_274_%' OR coupon_id LIKE 'CPN-CONC-%'").catch(() => { });
+      await dbConn.query("DELETE FROM draw_batches WHERE batch_id LIKE 'BATCH_BSM_1_%' OR batch_id LIKE 'BATCH_BSM_274_%' OR batch_id LIKE '%CONC%'").catch(() => { });
+      await dbConn.query('DELETE FROM customer_coupons WHERE coupon_id LIKE "CPN-CONC-%"').catch(() => { });
+      await dbConn.query('DELETE FROM coupons WHERE id LIKE "CPN-CONC-%"').catch(() => { });
+      await dbConn.query('DELETE FROM customers WHERE mobile LIKE "97990000%"').catch(() => { });
+      await dbConn.query('DELETE FROM retailers WHERE shop_name = "Shop Concurrency"').catch(() => { });
+      await dbConn.query('DELETE FROM locations WHERE location_name = "TEST_LOC_CONCURRENCY"').catch(() => { });
       await dbConn.end();
     }
   }

@@ -293,9 +293,9 @@ async function runTestSuite() {
     await pool.query('DELETE FROM customer_coupons WHERE coupon_id LIKE ?', [`CPN-REG-${testTimestamp}-%`]);
     await pool.query('DELETE FROM coupons WHERE id LIKE ?', [`CPN-REG-${testTimestamp}-%`]);
     if (customerIds.length) await pool.query('DELETE FROM customers WHERE id IN (?)', [customerIds]);
-    await detachBsmScope(pool, { tag: FIX_TAG }).catch(() => {});
+    await detachBsmScope(pool, { tag: FIX_TAG }).catch(() => { });
     await pool.query('DELETE FROM retailers WHERE id = ?', [testRetailerId]);
-    await detachBsmScope(pool, { tag: FIX_TAG }).catch(() => {});
+    await detachBsmScope(pool, { tag: FIX_TAG }).catch(() => { });
     await pool.query('DELETE FROM locations WHERE id = ?', [testScopeId]);
 
     const [remainingTestBatches] = await pool.query('SELECT id FROM draw_batches WHERE batch_id = ?', [newBatchId]);
@@ -309,7 +309,7 @@ async function runTestSuite() {
     assert(false, `Test suite encountered unexpected error: ${err.message}`);
   } finally {
     if (zeroWinnerFixtureBatchId) {
-      await pool.query('DELETE FROM draw_batches WHERE batch_id = ?', [zeroWinnerFixtureBatchId]).catch(() => {});
+      await pool.query('DELETE FROM draw_batches WHERE batch_id = ?', [zeroWinnerFixtureBatchId]).catch(() => { });
     }
     await pool.end();
   }

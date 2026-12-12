@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { SoundBlockedDot, primeAudio, useAudioUnlock } from '../hooks/useAudioUnlock';
+import { useAutoScrollAnnouncement } from '../hooks/useAutoScrollAnnouncement';
 import { io, Socket } from 'socket.io-client';
 import { useNavigate, Link } from 'react-router-dom';
 import {
@@ -117,6 +118,7 @@ export default function LiveScreen() {
   });
 
   const socketRef = useRef<Socket | null>(null);
+  const overlayWinnersScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Primary Draw State
   const [currentPrize, setCurrentPrize] = useState<any>(null);
@@ -896,6 +898,17 @@ export default function LiveScreen() {
 
   const previewThankYou = typeof window !== 'undefined' && isThankYouPreview(window.location.search);
 
+  useAutoScrollAnnouncement(overlayWinnersScrollRef, {
+    enabled:
+      authStatus === 'AUTHORIZED_OPERATOR' &&
+      isBroadcastLaunched &&
+      showWinnerOverlay &&
+      currentWinners.length > 1,
+    contentKey: showWinnerOverlay
+      ? `${batchId || 'live'}:${currentWinners.length}:${displayWinners[0]?.coupon_id || ''}`
+      : '',
+  });
+
   // Auth Status Fallbacks
   if (authStatus === 'CHECKING') {
     return (
@@ -1479,7 +1492,11 @@ export default function LiveScreen() {
 
             {/* If Multiple Winners in Batch, Show Full Grid */}
             {currentWinners.length > 1 && (
-              <div className="w-full mt-4 max-h-48 overflow-y-auto no-scrollbar border border-white/10 rounded-2xl p-3 bg-black/60">
+              <div
+                ref={overlayWinnersScrollRef}
+                data-testid="live-winners-scroll-container"
+                className="w-full mt-4 max-h-48 overflow-y-auto no-scrollbar border border-white/10 rounded-2xl p-3 bg-black/60"
+              >
                 <div className="text-[11px] font-bold text-[#F5D77F] uppercase tracking-wider mb-2">
                   All Announced Winners ({currentWinners.length})
                 </div>

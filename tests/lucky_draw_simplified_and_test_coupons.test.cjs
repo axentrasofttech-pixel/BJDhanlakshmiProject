@@ -148,15 +148,15 @@ async function runTestSuite() {
 
     // -------------------------------------------------------------------------
     // Clean up any previous test records
-    await dbConn.query('DELETE FROM winners WHERE coupon_id LIKE "CPN-SIMP-%"').catch(() => {});
-    await dbConn.query('DELETE FROM draw_batches WHERE scope_id = 9988').catch(() => {});
-    await dbConn.query('DELETE FROM customer_coupons WHERE coupon_id LIKE "CPN-SIMP-%"').catch(() => {});
-    await dbConn.query('DELETE FROM coupons WHERE id LIKE "CPN-SIMP-%"').catch(() => {});
-    await dbConn.query('DELETE FROM customers WHERE mobile LIKE "9799999%"').catch(() => {});
-    await detachBsmScope(dbConn, { tag: FIX_TAG }).catch(() => {});
-    await dbConn.query('DELETE FROM retailers WHERE shop_name = "SIMPLIFIED_TEST_SHOP"').catch(() => {});
-    await detachBsmScope(dbConn, { tag: FIX_TAG }).catch(() => {});
-    await dbConn.query('DELETE FROM locations WHERE location_name = "SIMPLIFIED_TEST_LOC"').catch(() => {});
+    await dbConn.query('DELETE FROM winners WHERE coupon_id LIKE "CPN-SIMP-%"').catch(() => { });
+    await dbConn.query('DELETE FROM draw_batches WHERE scope_id = 9988').catch(() => { });
+    await dbConn.query('DELETE FROM customer_coupons WHERE coupon_id LIKE "CPN-SIMP-%"').catch(() => { });
+    await dbConn.query('DELETE FROM coupons WHERE id LIKE "CPN-SIMP-%"').catch(() => { });
+    await dbConn.query('DELETE FROM customers WHERE mobile LIKE "9799999%"').catch(() => { });
+    await detachBsmScope(dbConn, { tag: FIX_TAG }).catch(() => { });
+    await dbConn.query('DELETE FROM retailers WHERE shop_name = "SIMPLIFIED_TEST_SHOP"').catch(() => { });
+    await detachBsmScope(dbConn, { tag: FIX_TAG }).catch(() => { });
+    await dbConn.query('DELETE FROM locations WHERE location_name = "SIMPLIFIED_TEST_LOC"').catch(() => { });
 
     // Create a location under ZSM 472
     const [insertLoc] = await dbConn.query(
@@ -312,10 +312,10 @@ async function runTestSuite() {
       'Test-Coupons',
       'Issuing 100 test coupons succeeds with accurate math (100 assigned, 150 still needed)',
       partialIssueRes.statusCode === 200 &&
-        partialIssueRes.data?.assigned_count === 100 &&
-        partialIssueRes.data?.current_total === 100 &&
-        partialIssueRes.data?.still_needed === 150 &&
-        partialIssueRes.data?.is_now_eligible === false,
+      partialIssueRes.data?.assigned_count === 100 &&
+      partialIssueRes.data?.current_total === 100 &&
+      partialIssueRes.data?.still_needed === 150 &&
+      partialIssueRes.data?.is_now_eligible === false,
       `Assigned: ${partialIssueRes.data?.assigned_count}, Current: ${partialIssueRes.data?.current_total}, Still needed: ${partialIssueRes.data?.still_needed}`
     );
 
@@ -371,10 +371,10 @@ async function runTestSuite() {
       'Test-Coupons',
       'Issuing remaining 150 coupons unlocks draw (total 250, still needed 0, is_now_eligible: true)',
       completeIssueRes.statusCode === 200 &&
-        completeIssueRes.data?.assigned_count === 150 &&
-        completeIssueRes.data?.current_total === 250 &&
-        completeIssueRes.data?.still_needed === 0 &&
-        completeIssueRes.data?.is_now_eligible === true,
+      completeIssueRes.data?.assigned_count === 150 &&
+      completeIssueRes.data?.current_total === 250 &&
+      completeIssueRes.data?.still_needed === 0 &&
+      completeIssueRes.data?.is_now_eligible === true,
       `Total: ${completeIssueRes.data?.current_total}, Still needed: ${completeIssueRes.data?.still_needed}, Unlocked: ${completeIssueRes.data?.is_now_eligible}`
     );
 
@@ -390,9 +390,9 @@ async function runTestSuite() {
       'Scope Filtering',
       'Location is now is_eligible = true, is_locked = false, and exclusion_reason = null',
       ourScopeUnlocked &&
-        ourScopeUnlocked.is_eligible === true &&
-        ourScopeUnlocked.is_locked === false &&
-        ourScopeUnlocked.exclusion_reason === null,
+      ourScopeUnlocked.is_eligible === true &&
+      ourScopeUnlocked.is_locked === false &&
+      ourScopeUnlocked.exclusion_reason === null,
       `is_eligible: ${ourScopeUnlocked?.is_eligible}, is_locked: ${ourScopeUnlocked?.is_locked}, reason: ${ourScopeUnlocked?.exclusion_reason}`
     );
 
@@ -406,9 +406,9 @@ async function runTestSuite() {
       'Eligibility Verification',
       'previewDrawScope validates genuine customer-assigned coupons and unlocks Condition 1 (25 gifts)',
       previewRes.statusCode === 200 &&
-        previewRes.data?.preview?.is_locked === false &&
-        previewRes.data?.preview?.total_issued_coupons === 250 &&
-        previewRes.data?.preview?.total_gifts === 25,
+      previewRes.data?.preview?.is_locked === false &&
+      previewRes.data?.preview?.total_issued_coupons === 250 &&
+      previewRes.data?.preview?.total_gifts === 25,
       `Issued: ${previewRes.data?.preview?.total_issued_coupons}, Gifts: ${previewRes.data?.preview?.total_gifts}`
     );
 
@@ -523,7 +523,7 @@ async function runTestSuite() {
       'Revert Action',
       'Draw batch is no longer active: kept for audit with status REVERTED, winners archived',
       batchPostRevert.length === 1 && batchPostRevert[0].status === 'REVERTED' &&
-        Number(batchPostRevert[0].active_winners) === 0 && Number(batchPostRevert[0].archived_winners) > 0,
+      Number(batchPostRevert[0].active_winners) === 0 && Number(batchPostRevert[0].archived_winners) > 0,
       `Status: ${batchPostRevert[0]?.status}, active winners: ${batchPostRevert[0]?.active_winners}, archived: ${batchPostRevert[0]?.archived_winners}`
     );
 
@@ -539,9 +539,9 @@ async function runTestSuite() {
       'Scope Restoration',
       'Location immediately restored to is_eligible = true and is_completed = false after revert',
       ourScopePostRevert &&
-        ourScopePostRevert.is_eligible === true &&
-        ourScopePostRevert.is_completed === false &&
-        ourScopePostRevert.exclusion_reason === null,
+      ourScopePostRevert.is_eligible === true &&
+      ourScopePostRevert.is_completed === false &&
+      ourScopePostRevert.exclusion_reason === null,
       `is_eligible: ${ourScopePostRevert?.is_eligible}, is_completed: ${ourScopePostRevert?.is_completed}`
     );
 
@@ -550,13 +550,13 @@ async function runTestSuite() {
     await dbConn.query(
       `DELETE FROM customer_coupons WHERE coupon_id IN (SELECT id FROM coupons WHERE retailer_id = ?)`,
       [testRetailerId]
-    ).catch(() => {});
-    await dbConn.query(`DELETE FROM coupons WHERE retailer_id = ?`, [testRetailerId]).catch(() => {});
-    await detachBsmScope(dbConn, { tag: FIX_TAG }).catch(() => {});
-    await dbConn.query(`DELETE FROM retailers WHERE id = ?`, [testRetailerId]).catch(() => {});
-    await detachBsmScope(dbConn, { tag: FIX_TAG }).catch(() => {});
-    await dbConn.query(`DELETE FROM locations WHERE id = ?`, [testLocationId]).catch(() => {});
-    await dbConn.query(`DELETE FROM customers WHERE mobile LIKE '999%' AND name LIKE 'Test Customer%'`).catch(() => {});
+    ).catch(() => { });
+    await dbConn.query(`DELETE FROM coupons WHERE retailer_id = ?`, [testRetailerId]).catch(() => { });
+    await detachBsmScope(dbConn, { tag: FIX_TAG }).catch(() => { });
+    await dbConn.query(`DELETE FROM retailers WHERE id = ?`, [testRetailerId]).catch(() => { });
+    await detachBsmScope(dbConn, { tag: FIX_TAG }).catch(() => { });
+    await dbConn.query(`DELETE FROM locations WHERE id = ?`, [testLocationId]).catch(() => { });
+    await dbConn.query(`DELETE FROM customers WHERE mobile LIKE '999%' AND name LIKE 'Test Customer%'`).catch(() => { });
     console.log('  Cleaned up all temporary test records successfully.');
 
   } catch (err) {
