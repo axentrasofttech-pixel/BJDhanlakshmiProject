@@ -15,6 +15,8 @@ export interface AutoScrollOptions {
   holdDurationMs?: number;
   minDownDurationMs?: number;
   pxPerSec?: number;
+  /** Pause active auto-scroll while pointer hovers over the container and resume on leave (default true). */
+  pauseOnHover?: boolean;
 }
 
 const DEFAULT_START_DELAY_MS = 1200;
@@ -56,13 +58,13 @@ export function computeAutoScrollTiming(
 }
 
 /**
- * Smooth trapezoidal-velocity curve: gentle ramp up (10%), steady reading cruise (80%), gentle settle down (10%).
+ * Smooth trapezoidal-velocity curve: brief ramp up (2%), steady reading cruise (96%), smooth settle (2%).
  */
 export function easeAutoScrollProgress(rawT: number): number {
   const t = Math.max(0, Math.min(1, rawT));
   if (t <= 0) return 0;
   if (t >= 1) return 1;
-  const r = 0.1;
+  const r = 0.02;
   const v = 1 / (1 - r);
   if (t < r) {
     return 0.5 * v * ((t * t) / r);
@@ -98,8 +100,9 @@ const SCROLL_INTERRUPT_KEYS = new Set([
 
 /**
  * Automatically scrolls an overflowing Winners Announced container from top to bottom once per
- * announcement, holds briefly at the bottom, and smoothly returns to the top. Immediately stops
- * on any manual user interaction or button click and respects `prefers-reduced-motion`.
+ * announcement: pauses at top, scrolls smoothly down, pauses at bottom, and smoothly returns to
+ * the top. Pauses while the pointer hovers over the container and stops immediately on manual
+ * scroll/interaction or button click; respects `prefers-reduced-motion`.
  */
 export function useAutoScrollAnnouncement(
   containerRef: RefObject<HTMLElement | null>,
@@ -112,6 +115,7 @@ export function useAutoScrollAnnouncement(
     holdDurationMs = DEFAULT_HOLD_DURATION_MS,
     minDownDurationMs = DEFAULT_MIN_DOWN_MS,
     pxPerSec = DEFAULT_PX_PER_SEC,
+    pauseOnHover = true,
   } = options;
 
   useEffect(() => {
@@ -128,12 +132,22 @@ export function useAutoScrollAnnouncement(
     let cancelled = false;
     let startedCycle = false;
     let completedCycle = false;
-    let delayTimerId: number | null = null;
+    let hoverPaused = false;
+    if (pauseOnHover) {
+      try {
+        if (el.matches(':hover')) hoverPaused = true;
+      } catch {
+        // Ignore :hover check failures in non-browser DOM shims
+      }
+    }
+    let settleRafId: number | null = null;
     let rafId: number | null = null;
     let resizeObserver: ResizeObserver | null = null;
     let lastProgrammaticTop = el.scrollTop;
+    let lastProgrammaticTarget = el.scrollTop;
 
     const applyScrollTop = (nextTop: number) => {
+      lastProgrammaticTarget = nextTop;
       el.scrollTop = nextTop;
       lastProgrammaticTop = el.scrollTop;
     };
@@ -144,9 +158,9 @@ export function useAutoScrollAnnouncement(
     }
 
     const cancelTimersAndRaf = () => {
-      if (delayTimerId !== null) {
-        window.clearTimeout(delayTimerId);
-        delayTimerId = null;
+      if (settleRafId !== null) {
+        window.cancelAnimationFrame(settleRafId);
+        settleRafId = null;
       }
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
@@ -155,6 +169,8 @@ export function useAutoScrollAnnouncement(
     };
 
     const cleanupListeners = () => {
+      el.removeEventListener('mouseenter', onMouseEnter);
+      el.removeEventListener('mouseleave', onMouseLeave);
       el.removeEventListener('wheel', onManualInteract);
       el.removeEventListener('touchstart', onManualInteract);
       el.removeEventListener('touchmove', onManualInteract);
@@ -180,14 +196,37 @@ export function useAutoScrollAnnouncement(
       cleanupListeners();
     };
 
+    function onMouseEnter() {
+      if (!pauseOnHover || cancelled || completedCycle) return;
+      hoverPaused = true;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function onMouseLeave() {
+      if (!pauseOnHover || cancelled || completedCycle) return;
+      if (!hoverPaused) return;
+      hoverPaused = false;
+      if (startedCycle && rafId === null) {
+        lastFrameTime = performance.now();
+        rafId = window.requestAnimationFrame(step);
+      }
+    }
+
     function onManualInteract() {
       stopAll();
     }
 
     function onElementScroll() {
       if (cancelled) return;
-      // Ignore scroll events triggered by our own rAF scrollTop writes (allowing rounding tolerance).
-      if (Math.abs(el.scrollTop - lastProgrammaticTop) > 3) {
+      // Ignore scroll events triggered by our own rAF scrollTop writes (allowing sub-pixel / DPR rounding tolerance).
+      const diff = Math.min(
+        Math.abs(el.scrollTop - lastProgrammaticTop),
+        Math.abs(el.scrollTop - lastProgrammaticTarget)
+      );
+      if (diff > 12) {
         stopAll();
       }
     }
@@ -211,11 +250,13 @@ export function useAutoScrollAnnouncement(
       }
     }
 
-    let phase: 'down' | 'hold' | 'up' = 'down';
-    let phaseStartTime = 0;
+    let phase: 'topPause' | 'down' | 'hold' | 'up' = 'topPause';
+    let phaseElapsedMs = 0;
+    let lastFrameTime = 0;
+    const activeTopPauseMs = Math.max(0, startDelayMs);
     let baseMaxScroll = 0;
     let activeDownMs = 0;
-    let activeHoldMs = holdDurationMs;
+    let activeHoldMs = Math.max(0, holdDurationMs);
     let activeReturnMs = 0;
     let returnStartTop = 0;
 
@@ -223,8 +264,43 @@ export function useAutoScrollAnnouncement(
 
     const step = (now: number) => {
       if (cancelled) return;
+      if (hoverPaused) {
+        rafId = null;
+        return;
+      }
+
+      const dt = Math.min(100, Math.max(0, now - lastFrameTime));
+      lastFrameTime = now;
+      phaseElapsedMs += dt;
 
       const liveMaxScroll = getScrollableDistance();
+
+      if (phase === 'topPause') {
+        if (liveMaxScroll <= OVERFLOW_EPSILON_PX) {
+          stopAll();
+          return;
+        }
+        if (phaseElapsedMs >= activeTopPauseMs) {
+          const refreshedTiming = computeAutoScrollTiming(liveMaxScroll, {
+            holdDurationMs,
+            minDownDurationMs,
+            pxPerSec,
+          });
+          if (!refreshedTiming) {
+            stopAll();
+            return;
+          }
+          baseMaxScroll = liveMaxScroll;
+          activeDownMs = refreshedTiming.downDurationMs;
+          activeHoldMs = refreshedTiming.holdDurationMs;
+          activeReturnMs = refreshedTiming.returnDurationMs;
+          phase = 'down';
+          phaseElapsedMs = 0;
+        } else {
+          rafId = window.requestAnimationFrame(step);
+          return;
+        }
+      }
 
       if (phase === 'down') {
         if (liveMaxScroll <= OVERFLOW_EPSILON_PX) {
@@ -243,33 +319,31 @@ export function useAutoScrollAnnouncement(
             stopAll();
             return;
           }
-          const prevFrac = activeDownMs > 0 ? Math.min(1, Math.max(0, (now - phaseStartTime) / activeDownMs)) : 0;
+          const prevFrac = activeDownMs > 0 ? Math.min(1, Math.max(0, phaseElapsedMs / activeDownMs)) : 0;
           activeDownMs = updated.downDurationMs;
           activeHoldMs = updated.holdDurationMs;
           activeReturnMs = updated.returnDurationMs;
           baseMaxScroll = liveMaxScroll;
-          phaseStartTime = now - prevFrac * activeDownMs;
+          phaseElapsedMs = prevFrac * activeDownMs;
         }
 
-        const elapsed = Math.max(0, now - phaseStartTime);
-        const progress = activeDownMs > 0 ? Math.min(1, elapsed / activeDownMs) : 1;
+        const progress = activeDownMs > 0 ? Math.min(1, phaseElapsedMs / activeDownMs) : 1;
         const targetTop = liveMaxScroll * easeAutoScrollProgress(progress);
         applyScrollTop(targetTop);
 
         if (progress >= 1) {
           applyScrollTop(liveMaxScroll);
           phase = 'hold';
-          phaseStartTime = now;
+          phaseElapsedMs = 0;
         }
         rafId = window.requestAnimationFrame(step);
         return;
       }
 
       if (phase === 'hold') {
-        const elapsed = Math.max(0, now - phaseStartTime);
-        if (elapsed >= activeHoldMs) {
+        if (phaseElapsedMs >= activeHoldMs) {
           phase = 'up';
-          phaseStartTime = now;
+          phaseElapsedMs = 0;
           returnStartTop = el.scrollTop;
         }
         rafId = window.requestAnimationFrame(step);
@@ -277,8 +351,7 @@ export function useAutoScrollAnnouncement(
       }
 
       // phase === 'up'
-      const elapsed = Math.max(0, now - phaseStartTime);
-      const progress = activeReturnMs > 0 ? Math.min(1, elapsed / activeReturnMs) : 1;
+      const progress = activeReturnMs > 0 ? Math.min(1, phaseElapsedMs / activeReturnMs) : 1;
       const targetTop = returnStartTop * (1 - easeInOutCubic(progress));
       applyScrollTop(targetTop);
 
@@ -307,17 +380,22 @@ export function useAutoScrollAnnouncement(
       activeDownMs = timing.downDurationMs;
       activeHoldMs = timing.holdDurationMs;
       activeReturnMs = timing.returnDurationMs;
-      phase = 'down';
-      phaseStartTime = performance.now();
-      rafId = window.requestAnimationFrame(step);
+      phase = activeTopPauseMs > 0 ? 'topPause' : 'down';
+      phaseElapsedMs = 0;
+      lastFrameTime = performance.now();
+      if (!hoverPaused) {
+        rafId = window.requestAnimationFrame(step);
+      }
     };
 
     function onViewportResize() {
-      if (!cancelled && !startedCycle && !completedCycle && delayTimerId === null) {
+      if (!cancelled && !startedCycle && !completedCycle && settleRafId === null) {
         tryStartCycle();
       }
     }
 
+    el.addEventListener('mouseenter', onMouseEnter, { passive: true });
+    el.addEventListener('mouseleave', onMouseLeave, { passive: true });
     el.addEventListener('wheel', onManualInteract, { passive: true });
     el.addEventListener('touchstart', onManualInteract, { passive: true });
     el.addEventListener('touchmove', onManualInteract, { passive: true });
@@ -333,7 +411,7 @@ export function useAutoScrollAnnouncement(
 
     if (typeof ResizeObserver === 'function') {
       resizeObserver = new ResizeObserver(() => {
-        if (!cancelled && !startedCycle && !completedCycle && delayTimerId === null) {
+        if (!cancelled && !startedCycle && !completedCycle && settleRafId === null) {
           tryStartCycle();
         }
       });
@@ -343,15 +421,18 @@ export function useAutoScrollAnnouncement(
       }
     }
 
-    delayTimerId = window.setTimeout(() => {
-      delayTimerId = null;
-      tryStartCycle();
-    }, Math.max(0, startDelayMs));
+    // Wait for post-paint layout before measuring card heights and launching top pause + scroll cycle.
+    settleRafId = window.requestAnimationFrame(() => {
+      settleRafId = window.requestAnimationFrame(() => {
+        settleRafId = null;
+        tryStartCycle();
+      });
+    });
 
     return () => {
       cancelled = true;
       cancelTimersAndRaf();
       cleanupListeners();
     };
-  }, [enabled, contentKey, startDelayMs, holdDurationMs, minDownDurationMs, pxPerSec, containerRef]);
+  }, [enabled, contentKey, startDelayMs, holdDurationMs, minDownDurationMs, pxPerSec, pauseOnHover, containerRef]);
 }

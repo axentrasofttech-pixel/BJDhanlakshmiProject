@@ -90,6 +90,34 @@ check(
   'hook cancels auto-scroll on manual wheel, touch, pointer, keyboard, and manual scroll delta'
 );
 check(
+  hookSrc.includes("'mouseenter'") &&
+    hookSrc.includes("'mouseleave'") &&
+    hookSrc.includes('hoverPaused'),
+  'hook pauses auto-scroll while the mouse hovers over the list and resumes on leave'
+);
+
+const slowReadableTiming = computeAutoScrollTiming(600, {
+  pxPerSec: 30,
+  holdDurationMs: 5000,
+  minDownDurationMs: 0,
+});
+check(
+  Boolean(slowReadableTiming) &&
+    slowReadableTiming!.downDurationMs === 20000 &&
+    slowReadableTiming!.holdDurationMs === 5000 &&
+    slowReadableTiming!.returnDurationMs >= 1200,
+  'readable 30 px/s timing scrolls ~20s for 600px, holds 5s at bottom, and returns smoothly to top',
+  JSON.stringify(slowReadableTiming)
+);
+check(
+  wfSrc.includes('const WINNERS_AUTO_SCROLL =') &&
+    wfSrc.slice(0, wfSrc.indexOf('const WINNERS_AUTO_SCROLL =')).split('\n').length <= 60 &&
+    wfSrc.includes('pxPerSec: 30') &&
+    wfSrc.includes('topPauseMs: 5000') &&
+    wfSrc.includes('bottomPauseMs: 5000'),
+  'HierarchicalDrawWorkflow defines WINNERS_AUTO_SCROLL speed and 5s pause config near top of file'
+);
+check(
   hookSrc.includes("closest('button, a, [role=\"button\"], input, select, [data-stop-autoscroll]')"),
   'hook stops immediately when clicking interactive buttons (e.g. NEXT draw)'
 );

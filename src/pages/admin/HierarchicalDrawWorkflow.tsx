@@ -42,6 +42,15 @@ import { isJwtExpired } from '../../utils/authSession';
 import DrawPasscodeScreen, { clearDrawOperatorSession, getAdminSessionJwt, getDrawOperatorToken, lockDrawScreen } from '../../components/draw/DrawPasscodeScreen';
 import { countNoun } from '../../utils/plural';
 
+// Readable auto-scroll speed and pause timings for the Winners Declared results grid.
+const WINNERS_AUTO_SCROLL = {
+  pxPerSec: 30,
+  topPauseMs: 5000,
+  bottomPauseMs: 5000,
+  minDownDurationMs: 0,
+  pauseOnHover: true,
+} as const;
+
 export type DrawLevel = 'BSM' | 'ASM' | 'RSM' | 'ZSM';
 
 export interface WorkflowOperator {
@@ -1906,9 +1915,15 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       !previewThankYou &&
       stage === 'WINNERS_SCREEN' &&
       Boolean(activeBatch?.isCompleted) &&
+      winnersList.length > 0 &&
       !revealMode &&
       !showLocationPopup,
     contentKey: winnersAutoScrollContentKey,
+    pxPerSec: WINNERS_AUTO_SCROLL.pxPerSec,
+    startDelayMs: WINNERS_AUTO_SCROLL.topPauseMs,
+    holdDurationMs: WINNERS_AUTO_SCROLL.bottomPauseMs,
+    minDownDurationMs: WINNERS_AUTO_SCROLL.minDownDurationMs,
+    pauseOnHover: WINNERS_AUTO_SCROLL.pauseOnHover,
   });
 
   if (previewThankYou) {
