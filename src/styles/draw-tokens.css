@@ -392,6 +392,29 @@
 .dl-win-glow {
   animation: dl-win-glow 1.2s ease-in-out infinite;
 }
+/* Continuous vertical rolling keyframes for dual symmetrical loan-number reels */
+@keyframes dl-reel-roll-up {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(0, -50%, 0); }
+}
+@keyframes dl-reel-roll-down {
+  0% { transform: translate3d(0, -50%, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+.dl-reel-rolling-up {
+  animation-name: dl-reel-roll-up;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+.dl-reel-rolling-down {
+  animation-name: dl-reel-roll-down;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
 
 @keyframes dl-shimmer {
   from {
@@ -507,6 +530,31 @@
     padding-bottom: 12px;
   }
 }
+/* Selected-scope prize chips: bounded vertical scroll inside the prize area so all prizes render cleanly without growing the card */
+.dl-gifts-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(220, 174, 76, 0.45) rgba(255, 255, 255, 0.04);
+}
+.dl-gifts-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.dl-gifts-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 9999px;
+}
+.dl-gifts-scroll::-webkit-scrollbar-thumb {
+  background: rgba(220, 174, 76, 0.42);
+  border-radius: 9999px;
+}
+.dl-gifts-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(220, 174, 76, 0.68);
+}
 /* Level steps on narrow screens: 2 x 2 instead of one row that overflows */
 @media (max-width: 560px) {
   .dl-steps {
@@ -574,7 +622,9 @@
   .dl-enter,
   .dl-skeleton,
   .dl-pointer-tick,
-  .dl-win-glow {
+  .dl-win-glow,
+  .dl-reel-rolling-up,
+  .dl-reel-rolling-down {
     animation: none;
   }
 }

@@ -59,9 +59,10 @@ export function useWheelFit(
 
       const rowEl = wheelBox.closest<HTMLElement>('[data-wheel-row]');
       const railEl = content.querySelector<HTMLElement>('[data-wheel-rail]');
-      const railW = railEl ? railEl.offsetWidth : 0;
+      const leftRailEl = content.querySelector<HTMLElement>('[data-wheel-rail-left]');
+      const railW = Math.max(railEl ? railEl.offsetWidth : 0, leftRailEl ? leftRailEl.offsetWidth : 0);
       const effectiveRing = W < 640 ? Math.min(ringPx, 16) : ringPx;
-      const gap = railW > 0 ? (W < 640 ? 12 : railGap) : 0;
+      const gap = railW > 0 ? (W < 640 ? 8 : railGap) : 0;
 
       const rowTopPad = rowEl ? (parseFloat(window.getComputedStyle(rowEl).paddingTop) || 0) : 0;
       const wheelH = wheelBox.offsetHeight;
@@ -71,7 +72,7 @@ export function useWheelFit(
       const heightLimit = H - overheadV;
 
       const pairedWidthLimit = railW > 0
-        ? W - railW - gap - effectiveRing * 2
+        ? W - 2 * (railW + gap + effectiveRing)
         : W - effectiveRing * 2;
       const symmetricWidthLimit = W - 2 * (railW + gap + effectiveRing);
       const nextSymmetric = Boolean(

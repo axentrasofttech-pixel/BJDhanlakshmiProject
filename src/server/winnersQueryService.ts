@@ -201,7 +201,6 @@ export const SELECT_COLUMNS = `
     r.shop_name,
     r.owner_name AS retailer_name,
     w.zsm_id,
-    cc.assigned_at AS coupon_assigned_at,
     ${DECLARED_AT} AS declared_at`;
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -219,9 +218,6 @@ export const exportCellLength = (v: unknown) => (v instanceof Date ? 21 : String
 
 export function mapRow(row: any, maskMobiles: boolean) {
   const declared = row.declared_at ? new Date(row.declared_at) : null;
-  // when the WINNING coupon was assigned to the customer (customer_coupons.assigned_at)
-  const assignedRaw = row.coupon_assigned_at ? new Date(row.coupon_assigned_at) : null;
-  const assigned = assignedRaw && !isNaN(assignedRaw.getTime()) ? assignedRaw : null;
   const hier =
     'snap_bsm_id' in row
       ? {
@@ -240,8 +236,6 @@ export function mapRow(row: any, maskMobiles: boolean) {
     ...('shop_contact' in row ? { shop_contact: maskMobiles ? maskMobile(String(row.shop_contact ?? '')) : String(row.shop_contact ?? '').trim() } : {}),
     loan_number: String(row.loan_number || ''),
     coupon_code: String(row.coupon_id || ''),
-    coupon_assigned_at: assigned ? assigned.toISOString() : '',
-    coupon_assigned_ist: assigned ? formatISTDateTime(assigned) : '',
     declared_at: declared ? declared.toISOString() : '',
     declared_at_ist: declared ? formatISTDateTime(declared) : '',
     won_at: declared ? declared.toISOString() : '',
@@ -366,17 +360,14 @@ export const EXPORT_MAX_ROWS = 50000;
 
 /** Export columns, in order (visible level names only). */
 export const WINNERS_EXPORT_HEADERS = [
-  'Winner #', 'Customer Name', 'Mobile', 'Loan Number', 'Coupon Code', 'Coupon Assigned (IST)', 'Prize', 'Draw Level', 'Shop (Retailer)',
+  'Winner #', 'Customer Name', 'Mobile', 'Loan Number', 'Coupon Code', 'Prize', 'Draw Level', 'Shop (Retailer)',
   'Location', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Batch ID', 'Declared Date/Time (IST)',
 ];
-
-/** Column (1-based) of the "Coupon Assigned" date cell in WINNERS_EXPORT_HEADERS. */
-export const WINNERS_EXPORT_DATE_COL = 6;
 
 export function winnerExportRow(w: any, i: number): (string | number | Date)[] {
   return [
     i + 1, w.customer_name || '', w.customer_mobile || '', w.loan_number || '', w.coupon_code || '',
-    excelISTDate(w.coupon_assigned_at), w.prize_name || '',
+    w.prize_name || '',
     levelLabel(w.draw_level), w.shop_name || '', w.location_name || '', w.silver_name || '', w.gold_name || '',
     w.platinum_name || '', w.diamond_name || '', w.batch_id || '', w.declared_at_ist || '',
   ];
@@ -434,8 +425,6 @@ export async function exportWinnersWorkbook(
   });
   const dataRows = winners.map((w: any, i: number) => winnerExportRow(w, i));
   dataRows.forEach((r: (string | number | Date)[]) => ws.addRow(r));
-  ws.getColumn(WINNERS_EXPORT_DATE_COL).numFmt = EXCEL_DATETIME_FORMAT;
-  ws.getColumn(WINNERS_EXPORT_DATE_COL).alignment = { horizontal: 'left' };
   // filter on the header row
   ws.autoFilter = { from: { row: HEADER_ROW, column: 1 }, to: { row: HEADER_ROW, column: headers.length } };
   // auto-fit: longest of header (+ filter button) and values, 8..60 characters

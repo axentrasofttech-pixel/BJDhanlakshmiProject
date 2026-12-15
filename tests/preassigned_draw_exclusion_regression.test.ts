@@ -31,6 +31,7 @@ import {
   clearPreassignedSlot,
   listPreassignedSlots,
   loadActiveReservedSets,
+  validateLoanForPreassignedSlot,
 } from '../src/server/preassignedPrizesService';
 import {
   assertNoReservedWinnersOnConnection,
@@ -96,7 +97,12 @@ async function main() {
   try {
     console.log('\n--- 0. Current DB preassigned_prize_slots state ---');
     const existingSlots = await listPreassignedSlots(pool);
-    assert(existingSlots.length === 5, 'preassigned_prize_slots contains all 5 slots');
+    assert(
+      existingSlots.length === 6 &&
+        existingSlots.filter((s) => s.prize_key === 'ALTO').length === 4 &&
+        existingSlots.filter((s) => s.prize_key === 'THAR').length === 2,
+      'preassigned_prize_slots contains all 6 slots (4 Alto, 2 Thar)'
+    );
     for (const s of existingSlots) {
       console.log(`    Slot ${s.prize_key} #${s.slot_number}: status=${s.status}, loan=${s.loan_number || 'NULL'}`);
     }
@@ -475,12 +481,14 @@ async function main() {
     );
     await completeBatchAllWinners(pool, recoveryBsm.batch_id);
 
-    // Revert normal BSM batch -> ALL 5 preassigned slots MUST remain RESERVED!
+    // Revert normal BSM batch -> ALL 5 reserved preassigned slots MUST remain RESERVED (and unassigned Slot 4 remains UNASSIGNED)!
     await revertDrawBatch(pool, bsmRun0.batch_id, 1, '127.0.0.1', 'Normal revert keeps preassigned reservations intact');
     const afterNormRevert = await listPreassignedSlots(pool);
+    const reservedIds = new Set([sAlto1.id, sAlto2.id, sAlto3.id, sThar1.id, sThar2.id]);
     assert(
-      afterNormRevert.every((s) => s.status === 'RESERVED'),
-      'All 5 preassigned slots remain RESERVED after reverting an ordinary BSM draw'
+      [...reservedIds].every((id) => afterNormRevert.find((s) => s.id === id)?.status === 'RESERVED') &&
+        afterNormRevert.find((s) => s.prize_key === 'ALTO' && s.slot_number === 4)?.status === 'UNASSIGNED',
+      'All 5 reserved preassigned slots remain RESERVED and unassigned Alto Slot 4 remains UNASSIGNED after reverting an ordinary BSM draw'
     );
 
     // Designated Alto Slot 1 (RSM z1.branches[0]): start -> recover mid-spin -> complete -> proof check
@@ -560,6 +568,46 @@ async function main() {
     assert(
       bsmPoolAfterClear.entries.some((e) => Number(e.customer_id) === rCust1.customerId),
       'Clearing slot (UNASSIGNED/CANCELLED) releases customer back into normal draw pool'
+    );
+
+    // Alto Slot 4 reservation + completed-RSM replacement + exclusion + deterministic award under the 4th RSM (z2.branches[1])
+    const sAlto4 = slotsNow.find((s) => s.prize_key === 'ALTO' && s.slot_number === 4)!;
+    const alto4CandidateLoan = `EX${p6}601`;
+    await addCustomerLoans(`Reserved Alto4 ${tag}`, alto4CandidateLoan, [
+      { loan: alto4CandidateLoan, retId: z2.branches[1].retId, zsmId: z2.zsmId, count: 2 },
+    ]);
+    const [[completedRsm4Batch]]: any = await pool.query(
+      `SELECT batch_id FROM draw_batches WHERE draw_level = 'RSM' AND scope_id = ? AND status = 'COMPLETED' LIMIT 1`,
+      [z2.branches[1].rsmId]
+    );
+    const valAlto4 = await validateLoanForPreassignedSlot(pool, sAlto4.id, alto4CandidateLoan);
+    const reserveAlto4 = await assignPreassignedSlot(pool, {
+      slotId: sAlto4.id,
+      loanNumber: alto4CandidateLoan,
+      adminId: 1,
+      confirmReplaceCompletedDraw: true,
+      expectedCompletedBatchId: completedRsm4Batch.batch_id,
+    });
+    const bsm4PoolWhileReserved = await loadScopeLoanPool(pool, 'BSM', z2.branches[1].locId, z2.zsmId);
+    assert(
+      !valAlto4.eligible &&
+        valAlto4.code === 'SCOPE_DRAW_COMPLETED_CONFIRM_REPLACEMENT' &&
+        reserveAlto4.validation.eligible &&
+        reserveAlto4.slot?.status === 'RESERVED' &&
+        bsm4PoolWhileReserved.entries.every((e) => e.loan_number !== alto4CandidateLoan),
+      'Alto Slot 4 reserves loan on 4th RSM via explicit completed-batch replacement and excludes it from BSM pool'
+    );
+    const alto4Draw = await executeCompleteDrawBatch(pool, {
+      drawLevel: 'RSM',
+      zsmId: z2.zsmId,
+      scopeId: z2.branches[1].rsmId,
+      adminUserId: 1,
+    });
+    created.batchIds.push(alto4Draw.batch_id);
+    assert(
+      alto4Draw.winners[0]?.loan_number === alto4CandidateLoan &&
+        (await listPreassignedSlots(pool)).find((s) => s.id === sAlto4.id)?.status === 'AWARDED',
+      'Alto Slot 4 deterministically awards its reserved customer and reaches AWARDED'
     );
   } finally {
     setDiamondCampaignZsmIdsForTests(null);

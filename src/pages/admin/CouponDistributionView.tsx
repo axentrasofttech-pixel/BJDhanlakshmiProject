@@ -539,7 +539,6 @@ export const CouponDistributionView: React.FC = () => {
         c.customer_mobile || '—',
         c.loan_number || '—',
         parseFloat(String(c.coupon_amount || 0)),
-        c.assigned_at ? formatISTDateTime(c.assigned_at) : '—',
         c.territory_name || '—'
       ]);
 
@@ -551,7 +550,6 @@ export const CouponDistributionView: React.FC = () => {
         '',
         'Total Value:',
         totalAmount,
-        '',
         ''
       ];
 
@@ -567,7 +565,6 @@ export const CouponDistributionView: React.FC = () => {
           { header: 'Customer Mobile', width: 16, align: 'center' },
           { header: 'Loan Number', width: 18, align: 'center' },
           { header: 'Amount (₹)', width: 16, align: 'right', numFmt: '₹#,##0.00' },
-          { header: 'Assigned Date & Time (IST)', width: 24, align: 'center' },
           { header: 'Territory', width: 20 }
         ],
         rows,
@@ -1386,14 +1383,13 @@ export const CouponDistributionView: React.FC = () => {
                         <th className="py-3 px-4">Coupon Number</th>
                         <th className="py-3 px-4">Loan Number</th>
                         <th className="py-3 px-4 text-right">Coupon Amount</th>
-                        <th className="py-3 px-4">Assigned Date</th>
                         <th className="py-3 px-4">Territory</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {loadingCustomers ? (
                         <tr>
-                          <td colSpan={7} className="py-12 text-center text-slate-400">
+                          <td colSpan={6} className="py-12 text-center text-slate-400">
                             <div className="inline-flex items-center gap-2 font-medium">
                               <RotateCw className="w-4 h-4 animate-spin text-[#1557B0]" />
                               <span>Loading customer coupon assignments...</span>
@@ -1402,7 +1398,7 @@ export const CouponDistributionView: React.FC = () => {
                         </tr>
                       ) : customers.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-12 text-center text-slate-400 font-medium">
+                          <td colSpan={6} className="py-12 text-center text-slate-400 font-medium">
                             No customer coupons assigned from this retailer.
                           </td>
                         </tr>
@@ -1466,13 +1462,6 @@ export const CouponDistributionView: React.FC = () => {
 
                               <td className="py-3.5 px-4 text-right font-black text-slate-900">
                                 ₹{Number(c.coupon_amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                              </td>
-
-                              <td className="py-3.5 px-4 text-slate-600 font-medium whitespace-nowrap">
-                                <div className="flex items-center gap-1.5">
-                                  <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
-                                  <span>{formatDateTime(c.assigned_at)}</span>
-                                </div>
                               </td>
 
                               <td className="py-3.5 px-4">

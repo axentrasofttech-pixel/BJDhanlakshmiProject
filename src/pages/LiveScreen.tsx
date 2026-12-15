@@ -37,7 +37,7 @@ import ThankYouScreen from '../components/draw/ThankYouScreen';
 import DrawPasscodeScreen, { clearDrawOperatorSession, getDrawOperatorToken, lockDrawScreen } from '../components/draw/DrawPasscodeScreen';
 import { liveShowsThankYou, isThankYouPreview } from '../utils/thankYou';
 import { levelLabel } from '../utils/levelLabels';
-import { prizeVideoFor, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../utils/prizeVideos';
+import { prizeVideoFor, isTharVideoSrc, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../utils/prizeVideos';
 import { sortWinnersForDisplay } from '../utils/prizeDisplayOrder';
 import '../styles/draw-tokens.css';
 import { maskMobile } from '../utils/maskMobile';
@@ -152,6 +152,7 @@ export default function LiveScreen() {
   // Every draw of the campaign is completed: the Thank You screen replaces the idle stage
   const [campaignComplete, setCampaignComplete] = useState<boolean>(false);
   const [audioBlocked, setAudioBlocked] = useState<boolean>(false);
+  const [videoAudioUnlockKey, setVideoAudioUnlockKey] = useState<number>(0);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [cursorVisible, setCursorVisible] = useState<boolean>(true);
 
@@ -311,6 +312,7 @@ export default function LiveScreen() {
   const unlockAudio = (unmute = false) => {
     setAudioBlocked(false);
     if (unmute) setIsMuted(false);
+    setVideoAudioUnlockKey((k) => k + 1);
     primeAudio(winAudioRef.current);
     const tick = tickAudioRef.current;
     if (tick) {
@@ -1009,6 +1011,10 @@ export default function LiveScreen() {
           <PrizeVideoBackdrop
             src={prizeVideoSrc}
             active={revealMode}
+            muted={isMuted || !isTharVideoSrc(prizeVideoSrc)}
+            audioUnlockKey={videoAudioUnlockKey}
+            onAudioBlocked={() => setAudioBlocked(true)}
+            onAudioUnlocked={() => setAudioBlocked(false)}
             className="absolute inset-0 bg-[#04060c]"
             variant="hero"
             onFailed={setFailedVideoSrc}
@@ -1027,10 +1033,23 @@ export default function LiveScreen() {
               shopName={spotlightWinner.shop_name || null}
               locationName={(spotlightWinner as any).reveal_location_name || null}
               headerRight={
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-600/90 text-white text-xs font-black tracking-widest shadow-lg">
-                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                  LIVE
-                </span>
+                <div className="flex items-center gap-2 pointer-events-auto">
+                  {audioBlocked && isTharVideoSrc(prizeVideoSrc) && (
+                    <button
+                      type="button"
+                      data-testid="live-video-enable-audio"
+                      onClick={() => unlockAudio(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/90 hover:bg-amber-400 text-[#0B1F3A] text-xs font-black tracking-wide shadow-lg cursor-pointer transition"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>Tap to enable audio</span>
+                    </button>
+                  )}
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-600/90 text-white text-xs font-black tracking-widest shadow-lg">
+                    <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                    LIVE
+                  </span>
+                </div>
               }
             />
           )}
@@ -1246,6 +1265,10 @@ export default function LiveScreen() {
             <PrizeVideoBackdrop
               src={(isSpinning || isBatchCompleted) && !singleVideoDraw ? prizeVideoSrc : null}
               active={prizeVideoActive}
+              muted={isMuted || !isTharVideoSrc(prizeVideoSrc)}
+              audioUnlockKey={videoAudioUnlockKey}
+              onAudioBlocked={() => setAudioBlocked(true)}
+              onAudioUnlocked={() => setAudioBlocked(false)}
               className="absolute inset-0 rounded-2xl z-0"
               dim={0.5}
             />

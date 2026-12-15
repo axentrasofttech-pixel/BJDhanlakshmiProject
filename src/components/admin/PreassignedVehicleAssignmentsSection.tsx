@@ -109,11 +109,30 @@ interface ResolvedValidationLoan {
   target_scope_name: string;
 }
 
+interface ReplacementWinnerInfo {
+  winner_id: number;
+  customer_id: number;
+  customer_name: string;
+  loan_number: string;
+  coupon_id: string | null;
+  shop_name: string | null;
+  prize_name: string;
+}
+
+interface ReplacementTargetInfo {
+  batch_id: string;
+  draw_level: 'RSM' | 'ZSM';
+  scope_id: number;
+  scope_name: string;
+  old_winner: ReplacementWinnerInfo | null;
+}
+
 interface ValidationResponse {
   eligible: boolean;
   code: string;
   reason: string | null;
   resolved: ResolvedValidationLoan | null;
+  replacement_required?: ReplacementTargetInfo | null;
 }
 
 interface SearchLoanItem {
@@ -153,6 +172,7 @@ export interface PreassignedVehicleAssignmentsSectionProps {
   subtitle?: string;
   refreshSignal?: number;
   compactHeader?: boolean;
+  onSlotUpdated?: () => void | Promise<void>;
 }
 
 const getAdminToken = () =>
@@ -192,6 +212,7 @@ export function PreassignedVehicleAssignmentsSection({
   subtitle,
   refreshSignal = 0,
   compactHeader = false,
+  onSlotUpdated,
 }: PreassignedVehicleAssignmentsSectionProps) {
   const [slots, setSlots] = useState<PreassignedSlotView[]>([]);
   const [audits, setAudits] = useState<AuditEntry[]>([]);
@@ -212,6 +233,7 @@ export function PreassignedVehicleAssignmentsSection({
   const [validating, setValidating] = useState(false);
   const [validation, setValidation] = useState<ValidationResponse | null>(null);
   const [confirmingSave, setConfirmingSave] = useState(false);
+  const [confirmReplaceChecked, setConfirmReplaceChecked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState('');
 
@@ -296,6 +318,7 @@ export function PreassignedVehicleAssignmentsSection({
       setValidating(true);
       setModalError('');
       setConfirmingSave(false);
+      setConfirmReplaceChecked(false);
       try {
         const res = await fetch('/api/admin/preassigned-prizes/validate', {
           method: 'POST',
@@ -329,6 +352,7 @@ export function PreassignedVehicleAssignmentsSection({
     setSearchCouponHint(null);
     setValidation(null);
     setConfirmingSave(false);
+    setConfirmReplaceChecked(false);
     setModalError('');
     void runSearch(slot.id, '');
     if (slot.loan_number) {
@@ -373,18 +397,32 @@ export function PreassignedVehicleAssignmentsSection({
     }
     setModalError('');
     // Validate strictly before entering confirmation state
-    if (!validation || validation.resolved?.loan_number !== trimmed || !validation.eligible) {
-      const v = await runValidate(editingSlot.id, trimmed);
-      if (!v || !v.eligible) {
-        return;
-      }
+    let currentValidation = validation;
+    if (!currentValidation || currentValidation.resolved?.loan_number !== trimmed) {
+      currentValidation = await runValidate(editingSlot.id, trimmed);
     }
+    const canProceed =
+      Boolean(currentValidation?.eligible) ||
+      (currentValidation?.code === 'SCOPE_DRAW_COMPLETED_CONFIRM_REPLACEMENT' &&
+        Boolean(currentValidation?.replacement_required) &&
+        Boolean(currentValidation?.resolved));
+    if (!canProceed) {
+      return;
+    }
+    setConfirmReplaceChecked(false);
     setConfirmingSave(true);
   };
 
   const handleConfirmAndSaveSlot = async () => {
     if (!editingSlot) return;
     const trimmed = loanInput.trim().toUpperCase();
+    const requiresReplacementConfirm = Boolean(validation?.replacement_required);
+    if (requiresReplacementConfirm && !confirmReplaceChecked) {
+      setModalError(
+        'Check the confirmation box to explicitly confirm reverting the completed random draw before saving.'
+      );
+      return;
+    }
     setSaving(true);
     setModalError('');
     try {
@@ -395,19 +433,24 @@ export function PreassignedVehicleAssignmentsSection({
           slotId: editingSlot.id,
           loanNumber: trimmed,
           notes: notesInput.trim() || null,
+          confirmReplaceCompletedDraw: requiresReplacementConfirm && confirmReplaceChecked,
+          expectedCompletedBatchId: validation?.replacement_required?.batch_id || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         if (data.validation) setValidation(data.validation);
         setConfirmingSave(false);
+        setConfirmReplaceChecked(false);
         throw new Error(data.message || 'Failed to save preassigned slot.');
       }
       setBannerError('');
       setBannerSuccess(data.message || 'Preassigned slot assignment saved.');
       setEditingSlot(null);
       setConfirmingSave(false);
+      setConfirmReplaceChecked(false);
       await loadAll();
+      await onSlotUpdated?.();
     } catch (err: any) {
       setModalError(err?.message || 'Failed to save assignment.');
     } finally {
@@ -436,6 +479,7 @@ export function PreassignedVehicleAssignmentsSection({
       setBannerSuccess(data.message || 'Preassigned slot cleared.');
       setClearConfirmSlot(null);
       await loadAll();
+      await onSlotUpdated?.();
     } catch (err: any) {
       setBannerError(err?.message || 'Failed to clear slot.');
     } finally {
@@ -639,6 +683,23 @@ export function PreassignedVehicleAssignmentsSection({
     );
   };
 
+  if (forbidden) {
+    return (
+      <section
+        data-testid="preassigned-vehicle-management-section"
+        className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-6"
+      >
+        <div
+          data-testid="preassigned-forbidden-banner"
+          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold flex items-center gap-2"
+        >
+          <Lock className="w-4 h-4 shrink-0" />
+          <span>Only authorized Super Admin users can view or modify preassigned vehicle slots.</span>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       data-testid="preassigned-vehicle-management-section"
@@ -656,7 +717,7 @@ export function PreassignedVehicleAssignmentsSection({
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 max-w-3xl">
             {subtitle ||
-              `Manage the 5 preassigned vehicle slots (3 Alto slots at ${levelLabel('RSM')} level replacing 3 of 11 Alto draws, and 2 Thar slots at ${levelLabel('ZSM')} Thar draw replacing both random Thar draws). Assigned loans and their entire customer accounts remain excluded from normal draw pools until awarded or cleared.`}
+              `Manage the ${slots.length} preassigned vehicle slots (${altoSlots.length} Alto slots at ${levelLabel('RSM')} level replacing ${altoSlots.length} of 11 Alto draws, and ${tharSlots.length} Thar slots at ${levelLabel('ZSM')} Thar draw replacing both random Thar draws). Assigned loans and their entire customer accounts remain excluded from normal draw pools until awarded or cleared.`}
           </p>
         </div>
 
@@ -673,154 +734,147 @@ export function PreassignedVehicleAssignmentsSection({
 
       {/* Summary Tiles */}
       <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3">
-          <div className="text-xs font-semibold text-amber-800">Reserved</div>
-          <div className="text-xl sm:text-2xl font-extrabold text-amber-950 mt-0.5">{reservedCount} / 5</div>
-        </div>
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3">
-          <div className="text-xs font-semibold text-emerald-800">Awarded</div>
-          <div className="text-xl sm:text-2xl font-extrabold text-emerald-950 mt-0.5">{awardedCount} / 5</div>
-        </div>
-        <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
-          <div className="text-xs font-semibold text-slate-600">Unassigned</div>
-          <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">{unassignedCount} / 5</div>
-        </div>
-      </div>
-
-      {forbidden && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold flex items-center gap-2">
-          <Lock className="w-4 h-4 shrink-0" />
-          <span>Only authorized Super Admin users can view or modify preassigned vehicle slots.</span>
-        </div>
-      )}
-
-      {loadError && (
-        <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            {loadError}
-          </span>
-          <button type="button" onClick={() => void loadAll()} className="font-bold underline cursor-pointer">
-            Retry
-          </button>
-        </div>
-      )}
-
-      {bannerSuccess && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-semibold">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{bannerSuccess}</span>
-          </div>
-          <button type="button" onClick={() => setBannerSuccess('')} className="text-emerald-700 hover:text-emerald-900 cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {bannerError && (
-        <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-semibold">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{bannerError}</span>
-          </div>
-          <button type="button" onClick={() => setBannerError('')} className="text-rose-700 hover:text-rose-900 cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {loading && slots.length === 0 ? (
-        <div className="p-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
-          Loading preassigned vehicle slots...
-        </div>
-      ) : (
-        <>
-          {/* Alto Slots */}
-          <div className="space-y-3">
-            <div>
-              <h3 className="text-base sm:text-lg font-extrabold text-[#0B1F3A]">
-                Alto Slots (3 of 11 {levelLabel('RSM')} Draws)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Each Alto slot must belong to a distinct active {levelLabel('RSM')}. The remaining 8 {levelLabel('RSM')} draws
-                stay random.
-              </p>
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3">
+              <div className="text-xs font-semibold text-amber-800">Reserved</div>
+              <div className="text-xl sm:text-2xl font-extrabold text-amber-950 mt-0.5">{reservedCount} / {slots.length}</div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">{altoSlots.map(renderSlotCard)}</div>
-          </div>
-
-          {/* Thar Slots */}
-          <div className="space-y-3">
-            <div>
-              <h3 className="text-base sm:text-lg font-extrabold text-[#0B1F3A]">
-                Thar Slots (Both {levelLabel('ZSM')} Thar Draws)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Each Thar slot must belong to a distinct active {levelLabel('ZSM')} (replaces both random Thar selections).
-              </p>
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3">
+              <div className="text-xs font-semibold text-emerald-800">Awarded</div>
+              <div className="text-xl sm:text-2xl font-extrabold text-emerald-950 mt-0.5">{awardedCount} / {slots.length}</div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{tharSlots.map(renderSlotCard)}</div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+              <div className="text-xs font-semibold text-slate-600">Unassigned</div>
+              <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">{unassignedCount} / {slots.length}</div>
+            </div>
           </div>
 
-          {/* Combined Audit History */}
-          <div className="rounded-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <History className="w-4 h-4 text-slate-600" />
-                <h3 className="text-sm font-extrabold text-[#0B1F3A]">Assignment & Award Audit History</h3>
+          {loadError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {loadError}
+              </span>
+              <button type="button" onClick={() => void loadAll()} className="font-bold underline cursor-pointer">
+                Retry
+              </button>
+            </div>
+          )}
+
+          {bannerSuccess && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{bannerSuccess}</span>
               </div>
-              <span className="text-[11px] font-semibold text-slate-500">Latest {audits.length} events</span>
+              <button type="button" onClick={() => setBannerSuccess('')} className="text-emerald-700 hover:text-emerald-900 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            {audits.length === 0 ? (
-              <div className="p-5 text-sm text-slate-500 text-center">No preassigned slot changes recorded yet.</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50/70 text-slate-500 uppercase tracking-wider border-b border-slate-100">
-                    <tr>
-                      <th className="px-4 py-2.5 font-semibold">Time</th>
-                      <th className="px-4 py-2.5 font-semibold">Slot</th>
-                      <th className="px-4 py-2.5 font-semibold">Action</th>
-                      <th className="px-4 py-2.5 font-semibold">Loan Change</th>
-                      <th className="px-4 py-2.5 font-semibold">Status</th>
-                      <th className="px-4 py-2.5 font-semibold">Reason / Batch</th>
-                      <th className="px-4 py-2.5 font-semibold">Admin</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {audits.map((a) => (
-                      <tr key={a.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">
-                          {formatISTDateTime(a.created_at)}
-                        </td>
-                        <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
-                          {a.prize_key === 'ALTO' ? 'Alto' : 'Thar'} Slot {a.slot_number}
-                        </td>
-                        <td className="px-4 py-2.5 whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">
-                            {a.action}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">
-                          {a.old_loan_number || '—'} {'->'} {a.new_loan_number || '—'}
-                        </td>
-                        <td className="px-4 py-2.5 whitespace-nowrap text-slate-600">
-                          {a.old_status || '—'} {'->'} {a.new_status || '—'}
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-600 max-w-xs truncate">
-                          {a.batch_id ? `Batch: ${a.batch_id}` : a.reason || '—'}
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">{a.admin_name || 'System'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          )}
+
+          {bannerError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{bannerError}</span>
               </div>
-            )}
-          </div>
-        </>
-      )}
+              <button type="button" onClick={() => setBannerError('')} className="text-rose-700 hover:text-rose-900 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {loading && slots.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
+              Loading preassigned vehicle slots...
+            </div>
+          ) : (
+            <>
+              {/* Alto Slots */}
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#0B1F3A]">
+                    Alto Slots ({altoSlots.length} of 11 {levelLabel('RSM')} Draws)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Each Alto slot must belong to a distinct active {levelLabel('RSM')}. The remaining{' '}
+                    {Math.max(0, 11 - altoSlots.length)} {levelLabel('RSM')} draws stay random.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">{altoSlots.map(renderSlotCard)}</div>
+              </div>
+
+              {/* Thar Slots */}
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#0B1F3A]">
+                    Thar Slots (Both {levelLabel('ZSM')} Thar Draws)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Each Thar slot must belong to a distinct active {levelLabel('ZSM')} (replaces both random Thar selections).
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{tharSlots.map(renderSlotCard)}</div>
+              </div>
+
+              {/* Combined Audit History */}
+              <div className="rounded-2xl border border-slate-200 overflow-hidden">
+                <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <History className="w-4 h-4 text-slate-600" />
+                    <h3 className="text-sm font-extrabold text-[#0B1F3A]">Assignment & Award Audit History</h3>
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500">Latest {audits.length} events</span>
+                </div>
+                {audits.length === 0 ? (
+                  <div className="p-5 text-sm text-slate-500 text-center">No preassigned slot changes recorded yet.</div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50/70 text-slate-500 uppercase tracking-wider border-b border-slate-100">
+                        <tr>
+                          <th className="px-4 py-2.5 font-semibold">Time</th>
+                          <th className="px-4 py-2.5 font-semibold">Slot</th>
+                          <th className="px-4 py-2.5 font-semibold">Action</th>
+                          <th className="px-4 py-2.5 font-semibold">Loan Change</th>
+                          <th className="px-4 py-2.5 font-semibold">Status</th>
+                          <th className="px-4 py-2.5 font-semibold">Reason / Batch</th>
+                          <th className="px-4 py-2.5 font-semibold">Admin</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {audits.map((a) => (
+                          <tr key={a.id} className="hover:bg-slate-50/70">
+                            <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">
+                              {formatISTDateTime(a.created_at)}
+                            </td>
+                            <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                              {a.prize_key === 'ALTO' ? 'Alto' : 'Thar'} Slot {a.slot_number}
+                            </td>
+                            <td className="px-4 py-2.5 whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">
+                                {a.action}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">
+                              {a.old_loan_number || '—'} {'->'} {a.new_loan_number || '—'}
+                            </td>
+                            <td className="px-4 py-2.5 whitespace-nowrap text-slate-600">
+                              {a.old_status || '—'} {'->'} {a.new_status || '—'}
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-600 max-w-xs truncate">
+                              {a.batch_id ? `Batch: ${a.batch_id}` : a.reason || '—'}
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">{a.admin_name || 'System'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
 
       {/* Assign / Change Loan Modal */}
       {editingSlot && (
@@ -890,68 +944,119 @@ export function PreassignedVehicleAssignmentsSection({
                 </div>
               )}
 
-              {validation && !validation.eligible && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800 space-y-1">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    Ineligible Loan ({validation.code})
-                  </div>
-                  <p>{validation.reason}</p>
-                </div>
-              )}
-
-              {validation && validation.eligible && validation.resolved && (
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-3">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-900">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                      Eligible — {validation.resolved.loan_number}
-                    </span>
-                    <span className="text-xs font-semibold text-emerald-800">
-                      Target: {levelLabel(editingSlot.draw_level)} {validation.resolved.target_scope_name}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-emerald-950">
-                    <div>
-                      <span className="text-emerald-700">Customer:</span>{' '}
-                      <strong>{validation.resolved.customer_name}</strong> ({validation.resolved.customer_mobile})
+              {validation &&
+                !validation.eligible &&
+                validation.code !== 'SCOPE_DRAW_COMPLETED_CONFIRM_REPLACEMENT' && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800 space-y-1">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      Ineligible Loan ({validation.code})
                     </div>
-                    <div>
-                      <span className="text-emerald-700">Shop:</span>{' '}
-                      <strong>{validation.resolved.shop_name}</strong>
-                    </div>
-                    <div>
-                      <span className="text-emerald-700">{levelLabel('RSM')}:</span>{' '}
-                      <strong>{validation.resolved.rsm_name}</strong>
-                    </div>
-                    <div>
-                      <span className="text-emerald-700">{levelLabel('ZSM')}:</span>{' '}
-                      <strong>{validation.resolved.zsm_name}</strong>
-                    </div>
+                    <p>{validation.reason}</p>
                   </div>
+                )}
 
-                  <div className="text-xs text-emerald-900">
-                    <span className="font-semibold">
-                      Linked Coupons ({validation.resolved.coupon_count}):
-                    </span>{' '}
-                    <span className="font-mono">
-                      {validation.resolved.coupon_ids.slice(0, 8).join(', ')}
-                      {validation.resolved.coupon_ids.length > 8
-                        ? ` +${validation.resolved.coupon_ids.length - 8} more`
-                        : ''}
-                    </span>
+              {validation && validation.replacement_required && (
+                <div
+                  data-testid="replacement-confirmation-warning"
+                  className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 space-y-2"
+                >
+                  <div className="text-sm font-extrabold text-amber-950 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                    Completed Random Draw Replacement Required
                   </div>
-
-                  {validation.resolved.other_customer_loans.length > 0 && (
-                    <div className="rounded-lg bg-white/80 border border-emerald-200 px-3 py-2 text-xs text-amber-900">
-                      This customer also holds {validation.resolved.other_customer_loans.length} other loan(s) (
-                      {validation.resolved.other_customer_loans.map((l) => l.loan_number).join(', ')}). All loans of
-                      this customer will be excluded from normal draws.
+                  <p className="text-amber-900">
+                    {levelLabel('RSM')} <strong>{validation.replacement_required.scope_name}</strong> already has a{' '}
+                    <strong>COMPLETED</strong> random Alto draw (Batch{' '}
+                    <span className="font-mono font-semibold">{validation.replacement_required.batch_id}</span>).
+                    Confirming this assignment will safely revert ONLY that single random batch (preserving all
+                    existing slots, Thar draws, and audit history) so this loan can be reserved as{' '}
+                    <strong>
+                      {editingSlot.prize_name} Slot {editingSlot.slot_number}
+                    </strong>
+                    .
+                  </p>
+                  {validation.replacement_required.old_winner && (
+                    <div className="rounded-lg bg-white/90 border border-amber-200 p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <div>
+                        <span className="text-amber-700">Old Random Winner:</span>{' '}
+                        <strong>{validation.replacement_required.old_winner.customer_name}</strong>
+                      </div>
+                      <div>
+                        <span className="text-amber-700">Old Loan:</span>{' '}
+                        <strong className="font-mono">{validation.replacement_required.old_winner.loan_number}</strong>
+                      </div>
+                      <div>
+                        <span className="text-amber-700">Coupon:</span>{' '}
+                        <strong className="font-mono">
+                          {validation.replacement_required.old_winner.coupon_id || '—'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-amber-700">Shop:</span>{' '}
+                        <strong>{validation.replacement_required.old_winner.shop_name || '—'}</strong>
+                      </div>
                     </div>
                   )}
                 </div>
               )}
+
+              {validation &&
+                (validation.eligible || validation.code === 'SCOPE_DRAW_COMPLETED_CONFIRM_REPLACEMENT') &&
+                validation.resolved && (
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-900">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                        {validation.replacement_required
+                          ? `Loan Validated (Pending Batch Replacement) — ${validation.resolved.loan_number}`
+                          : `Eligible — ${validation.resolved.loan_number}`}
+                      </span>
+                      <span className="text-xs font-semibold text-emerald-800">
+                        Target: {levelLabel(editingSlot.draw_level)} {validation.resolved.target_scope_name}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-emerald-950">
+                      <div>
+                        <span className="text-emerald-700">Customer:</span>{' '}
+                        <strong>{validation.resolved.customer_name}</strong> ({validation.resolved.customer_mobile})
+                      </div>
+                      <div>
+                        <span className="text-emerald-700">Shop:</span>{' '}
+                        <strong>{validation.resolved.shop_name}</strong>
+                      </div>
+                      <div>
+                        <span className="text-emerald-700">{levelLabel('RSM')}:</span>{' '}
+                        <strong>{validation.resolved.rsm_name}</strong>
+                      </div>
+                      <div>
+                        <span className="text-emerald-700">{levelLabel('ZSM')}:</span>{' '}
+                        <strong>{validation.resolved.zsm_name}</strong>
+                      </div>
+                    </div>
+
+                    <div className="text-xs text-emerald-900">
+                      <span className="font-semibold">
+                        Linked Coupons ({validation.resolved.coupon_count}):
+                      </span>{' '}
+                      <span className="font-mono">
+                        {validation.resolved.coupon_ids.slice(0, 8).join(', ')}
+                        {validation.resolved.coupon_ids.length > 8
+                          ? ` +${validation.resolved.coupon_ids.length - 8} more`
+                          : ''}
+                      </span>
+                    </div>
+
+                    {validation.resolved.other_customer_loans.length > 0 && (
+                      <div className="rounded-lg bg-white/80 border border-emerald-200 px-3 py-2 text-xs text-amber-900">
+                        This customer also holds {validation.resolved.other_customer_loans.length} other loan(s) (
+                        {validation.resolved.other_customer_loans.map((l) => l.loan_number).join(', ')}). All loans of
+                        this customer will be excluded from normal draws.
+                      </div>
+                    )}
+                  </div>
+                )}
 
               {/* Search Helper */}
               <div className="border-t border-slate-100 pt-4 space-y-2.5">
@@ -1041,24 +1146,49 @@ export function PreassignedVehicleAssignmentsSection({
               </div>
 
               {/* Explicit Confirmation Step */}
-              {confirmingSave && validation?.eligible && validation.resolved && (
-                <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 space-y-2">
-                  <div className="text-sm font-extrabold text-amber-950 flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-                    Confirm Slot Assignment
+              {confirmingSave &&
+                (validation?.eligible || validation?.code === 'SCOPE_DRAW_COMPLETED_CONFIRM_REPLACEMENT') &&
+                validation.resolved && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 space-y-3">
+                    <div className="text-sm font-extrabold text-amber-950 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                      Confirm Slot Assignment
+                    </div>
+                    <p className="text-xs text-amber-900">
+                      {editingSlot.loan_number
+                        ? `Replace existing loan ${editingSlot.loan_number} with ${validation.resolved.loan_number}`
+                        : `Reserve loan ${validation.resolved.loan_number}`}{' '}
+                      ({validation.resolved.customer_name}, {validation.resolved.coupon_count} linked coupon(s)) for{' '}
+                      <strong>
+                        {editingSlot.prize_name} Slot {editingSlot.slot_number}
+                      </strong>
+                      ? This customer and all of their loans will be excluded from all normal draw pools.
+                    </p>
+                    {validation.replacement_required && (
+                      <label className="flex items-start gap-2.5 rounded-lg bg-white border border-amber-300 p-3 text-xs text-amber-950 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          data-testid="confirm-replace-completed-draw-checkbox"
+                          checked={confirmReplaceChecked}
+                          onChange={(e) => setConfirmReplaceChecked(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-amber-400 text-[#0B1F3A]"
+                        />
+                        <span>
+                          I explicitly confirm reverting completed random {levelLabel('RSM')} batch{' '}
+                          <strong className="font-mono">{validation.replacement_required.batch_id}</strong> (
+                          {validation.replacement_required.old_winner?.customer_name ||
+                            validation.replacement_required.old_winner?.loan_number ||
+                            'previous winner'}
+                          ) and reserving <strong>{validation.resolved.loan_number}</strong> in{' '}
+                          <strong>
+                            {editingSlot.prize_name} Slot {editingSlot.slot_number}
+                          </strong>
+                          .
+                        </span>
+                      </label>
+                    )}
                   </div>
-                  <p className="text-xs text-amber-900">
-                    {editingSlot.loan_number
-                      ? `Replace existing loan ${editingSlot.loan_number} with ${validation.resolved.loan_number}`
-                      : `Reserve loan ${validation.resolved.loan_number}`}{' '}
-                    ({validation.resolved.customer_name}, {validation.resolved.coupon_count} linked coupon(s)) for{' '}
-                    <strong>
-                      {editingSlot.prize_name} Slot {editingSlot.slot_number}
-                    </strong>
-                    ? This customer and all of their loans will be excluded from all normal draw pools.
-                  </p>
-                </div>
-              )}
+                )}
             </div>
 
             <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-3">
@@ -1067,6 +1197,7 @@ export function PreassignedVehicleAssignmentsSection({
                 onClick={() => {
                   if (confirmingSave) {
                     setConfirmingSave(false);
+                    setConfirmReplaceChecked(false);
                   } else {
                     setEditingSlot(null);
                   }
@@ -1088,7 +1219,9 @@ export function PreassignedVehicleAssignmentsSection({
                 <button
                   type="button"
                   onClick={() => void handleConfirmAndSaveSlot()}
-                  disabled={saving}
+                  disabled={
+                    saving || (Boolean(validation?.replacement_required) && !confirmReplaceChecked)
+                  }
                   className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                 >
                   {saving ? 'Saving...' : 'Confirm & Save Assignment'}

@@ -32,25 +32,37 @@ check(computeAutoScrollTiming(2) === null, 'sub-threshold <=2px overflow returns
 const shortTiming = computeAutoScrollTiming(350);
 check(
   Boolean(shortTiming) &&
-    shortTiming!.downDurationMs >= 6000 &&
-    shortTiming!.holdDurationMs === 2000 &&
-    shortTiming!.returnDurationMs >= 1200,
-  'short overflow uses comfortable minimum scroll duration & ~2s bottom hold',
+    shortTiming!.downDurationMs >= 600 &&
+    shortTiming!.downDurationMs <= 1200 &&
+    shortTiming!.holdDurationMs === 0 &&
+    shortTiming!.returnDurationMs === 0,
+  'short overflow uses fast scroll duration and stops cleanly at the bottom without returning to top',
   JSON.stringify(shortTiming)
 );
 
 const normalTiming = computeAutoScrollTiming(2100);
 check(
-  Boolean(normalTiming) && normalTiming!.downDurationMs >= 12000 && normalTiming!.downDurationMs <= 20000,
-  'normal winners page (~2100px scroll) targets 12-20 seconds downward scroll',
+  Boolean(normalTiming) && normalTiming!.downDurationMs >= 2000 && normalTiming!.downDurationMs <= 4000,
+  'normal winners page (~2100px scroll) scrolls smoothly at fast speed (~2.5-3.2s)',
   JSON.stringify(normalTiming)
 );
 
 const longTiming = computeAutoScrollTiming(6500);
 check(
-  Boolean(longTiming) && longTiming!.downDurationMs > normalTiming!.downDurationMs,
-  'longer winners list increases scroll duration proportionally',
+  Boolean(longTiming) &&
+    longTiming!.downDurationMs > normalTiming!.downDurationMs &&
+    longTiming!.returnDurationMs === 0,
+  'longer winners list increases scroll duration proportionally and stops at the last card',
   JSON.stringify({ normal: normalTiming?.downDurationMs, long: longTiming?.downDurationMs })
+);
+
+const legacyReturnTiming = computeAutoScrollTiming(2100, { returnToTop: true });
+check(
+  Boolean(legacyReturnTiming) &&
+    legacyReturnTiming!.holdDurationMs === 2000 &&
+    legacyReturnTiming!.returnDurationMs >= 1200,
+  'optional returnToTop mode still computes hold and return durations when explicitly enabled',
+  JSON.stringify(legacyReturnTiming)
 );
 
 // Easing curves remain smooth, monotonic, and clamped at [0, 1]

@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import {
   UserRole,
   getActiveSession,
+  parseJwtPayload,
   clearAuthStorage,
   setSessionExpiredMessage,
   resolveLoginUrl,
@@ -14,39 +15,68 @@ interface ProtectedRouteProps {
   children: React.ReactNode;
 }
 
+function validateRouteSession(
+  role: UserRole,
+  mutateStorage: boolean
+): { valid: boolean; reason: 'ok' | 'missing' | 'expired' | 'invalid' } {
+  const session = getActiveSession(role);
+
+  if (role === 'ADMIN') {
+    if (!session.token) {
+      if (mutateStorage && session.user) {
+        clearAuthStorage('ADMIN');
+      }
+      return { valid: false, reason: 'missing' };
+    }
+    const payload = parseJwtPayload(session.token);
+    if (!payload || typeof payload !== 'object') {
+      if (mutateStorage) {
+        clearAuthStorage('ADMIN');
+      }
+      return { valid: false, reason: 'invalid' };
+    }
+    if (session.isExpired) {
+      if (mutateStorage) {
+        clearAuthStorage('ADMIN');
+        setSessionExpiredMessage(DEFAULT_SESSION_EXPIRED_MESSAGE);
+      }
+      return { valid: false, reason: 'expired' };
+    }
+    const jwtRole = String(payload.role || '').toLowerCase();
+    if (
+      jwtRole !== 'admin' ||
+      payload.scope === 'draw_operator' ||
+      payload.isSuperAdmin === false
+    ) {
+      if (mutateStorage) {
+        clearAuthStorage('ADMIN');
+      }
+      return { valid: false, reason: 'invalid' };
+    }
+    return { valid: true, reason: 'ok' };
+  }
+
+  if (!session.token && !session.user) {
+    return { valid: false, reason: 'missing' };
+  }
+  if (session.token && session.isExpired) {
+    if (mutateStorage) {
+      clearAuthStorage(role);
+      setSessionExpiredMessage(DEFAULT_SESSION_EXPIRED_MESSAGE);
+    }
+    return { valid: false, reason: 'expired' };
+  }
+  return { valid: true, reason: 'ok' };
+}
+
 export default function ProtectedRoute({ role, children }: ProtectedRouteProps) {
   const location = useLocation();
-  const [sessionValid, setSessionValid] = useState<boolean>(() => {
-    const session = getActiveSession(role);
-    if (!session.token && !session.user) {
-      return false;
-    }
-    if (session.token && session.isExpired) {
-      clearAuthStorage(role);
-      setSessionExpiredMessage(DEFAULT_SESSION_EXPIRED_MESSAGE);
-      return false;
-    }
-    return true;
-  });
+  const [sessionValid, setSessionValid] = useState<boolean>(() => validateRouteSession(role, true).valid);
 
   useEffect(() => {
-    // Re-verify session whenever route changes
-    const session = getActiveSession(role);
-    if (!session.token && !session.user) {
-      setSessionValid(false);
-      return;
-    }
+    const check = validateRouteSession(role, true);
+    setSessionValid(check.valid);
 
-    if (session.token && session.isExpired) {
-      clearAuthStorage(role);
-      setSessionExpiredMessage(DEFAULT_SESSION_EXPIRED_MESSAGE);
-      setSessionValid(false);
-      return;
-    }
-
-    setSessionValid(true);
-
-    // Listen to global session expiration events
     const handleSessionExpired = (e: Event) => {
       const customEvent = e as CustomEvent;
       if (!customEvent.detail?.role || customEvent.detail.role === role) {
@@ -60,7 +90,7 @@ export default function ProtectedRoute({ role, children }: ProtectedRouteProps) 
     };
   }, [role, location.pathname]);
 
-  if (!sessionValid) {
+  if (!sessionValid || !validateRouteSession(role, false).valid) {
     const loginUrl = resolveLoginUrl(role);
     return <Navigate to={loginUrl} replace state={{ from: location.pathname }} />;
   }

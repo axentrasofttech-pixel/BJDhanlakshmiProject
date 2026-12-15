@@ -3,8 +3,8 @@
  * PREASSIGNED VEHICLE PRIZES SERVICE
  * Project: Dhanlakshmi Mahaevents
  *
- * Manages the 5 preassigned vehicle slots:
- *   - Alto Slots 1-3 (prize_id = 44, RSM / Platinum level, MAIN sub-draw)
+ * Manages the 6 preassigned vehicle slots:
+ *   - Alto Slots 1-4 (prize_id = 44, RSM / Platinum level, MAIN sub-draw)
  *   - Thar Slots 1-2 (prize_id = 42, ZSM / Diamond level, THAR sub-draw)
  *
  * Core guarantees:
@@ -12,7 +12,7 @@
  *      with a helpful contextual message).
  *   2. Reserves BOTH the loan_number AND customer_id (all coupons and other
  *      loans of that customer) across all normal draw pools until AWARDED or cleared.
- *   3. Enforces distinct active RSMs across Alto Slots 1-3 and distinct active
+ *   3. Enforces distinct active RSMs across Alto Slots 1-4 and distinct active
  *      Diamond ZSMs across Thar Slots 1-2 via both service checks and DB
  *      generated unique keys under GLOBAL_DRAW_LOCK_KEY.
  *   4. Never alters or delays normal draw selection when a scope has no
@@ -134,6 +134,24 @@ export interface PreassignedSlotView {
   other_customer_loans: OtherCustomerLoanSummary[];
 }
 
+export interface ReplacementWinnerInfo {
+  winner_id: number;
+  customer_id: number;
+  customer_name: string;
+  loan_number: string;
+  coupon_id: string | null;
+  shop_name: string | null;
+  prize_name: string;
+}
+
+export interface ReplacementTargetInfo {
+  batch_id: string;
+  draw_level: PreassignedDrawLevel;
+  scope_id: number;
+  scope_name: string;
+  old_winner: ReplacementWinnerInfo | null;
+}
+
 export interface PreassignedValidationResult {
   eligible: boolean;
   code: string;
@@ -149,6 +167,7 @@ export interface PreassignedValidationResult {
     status: PreassignedSlotStatus;
   };
   resolved: ResolvedPreassignedLoan | null;
+  replacement_required?: ReplacementTargetInfo | null;
 }
 
 export interface ActiveReservedSets {
@@ -451,7 +470,11 @@ export async function validateLoanForPreassignedSlot(
   db: DbHandle,
   slotId: number,
   rawLoanNumber: string,
-  options?: { lockSlotRow?: boolean }
+  options?: {
+    lockSlotRow?: boolean;
+    allowCompletedRsmReplacement?: boolean;
+    expectedCompletedBatchId?: string | null;
+  }
 ): Promise<PreassignedValidationResult> {
   const lockClause = options?.lockSlotRow ? ' FOR UPDATE' : '';
   const [[slotRow]]: any = await db.query(
@@ -483,6 +506,7 @@ export async function validateLoanForPreassignedSlot(
     reason,
     slot: slotMeta,
     resolved: null,
+    replacement_required: null,
   });
 
   if (slotMeta.status === 'AWARDED') {
@@ -732,53 +756,14 @@ export async function validateLoanForPreassignedSlot(
     );
   }
 
-  // 6. Check whether customer or loan or any coupon has already won in `winners`
-  const canonicalDetails = await fetchCouponsAndOtherLoansForCustomer(db, normalizedLoan, customerId);
-  const couponIds = canonicalDetails.couponIds;
-  const [winnerHits]: any = await db.query(
-    `SELECT w.id, w.batch_id, w.loan_number, p.name AS prize_name
-       FROM winners w
-       LEFT JOIN prizes p ON p.id = w.prize_id
-      WHERE w.customer_id = ?
-         OR UPPER(TRIM(w.loan_number)) = ?
-         OR w.coupon_id IN (?)
-      LIMIT 1`,
-    [customerId, normalizedLoan, couponIds.length > 0 ? couponIds : ['__NONE__']]
-  );
-  if (winnerHits && winnerHits.length > 0) {
-    const wh = winnerHits[0];
-    return fail(
-      'ALREADY_WON',
-      `Customer "${head.customer_name}" or loan "${normalizedLoan}" has already won "${wh.prize_name || 'a prize'}" (Winner #${wh.id}, Batch ${wh.batch_id || 'N/A'}).`
-    );
-  }
-
-  // 7. Target scope check & verify the scope draw is not already completed / in progress
+  // 6. Target scope & conflict check against OTHER active (RESERVED / AWARDED) preassigned slots FIRST
+  //    so existing preassigned RSMs/ZSMs (e.g. Alto Slots 1 & 3, Thar Slots 1 & 2) are never offered for replacement.
   const targetScopeId = slotMeta.draw_level === 'RSM' ? resolvedRsmId : resolvedZsmId;
   const targetScopeName =
     slotMeta.draw_level === 'RSM'
       ? rsmUser.name
       : diamondDisplayName(resolvedZsmId, zsmUser.name);
 
-  const [existingBatches]: any = await db.query(
-    `SELECT batch_id, status
-       FROM draw_batches
-      WHERE draw_level = ?
-        AND scope_id = ?
-        AND COALESCE(NULLIF(UPPER(TRIM(sub_draw)), ''), 'MAIN') = ?
-        AND status IN ('IN_PROGRESS', 'COMPLETED')
-      LIMIT 1`,
-    [slotMeta.draw_level, targetScopeId, slotMeta.sub_draw.toUpperCase()]
-  );
-  if (existingBatches && existingBatches.length > 0) {
-    const b = existingBatches[0];
-    return fail(
-      'SCOPE_DRAW_ALREADY_COMPLETED',
-      `Cannot assign to ${levelLabel(slotMeta.draw_level)} "${targetScopeName}": that ${slotMeta.sub_draw === 'THAR' ? 'Thar ' : ''}draw is already ${b.status} (Batch ${b.batch_id}).`
-    );
-  }
-
-  // 8. Check conflicts with OTHER active (RESERVED / AWARDED) preassigned slots
   const [otherSlots]: any = await db.query(
     `SELECT id, prize_key, slot_number, draw_level, sub_draw, status, loan_number, customer_id, target_scope_id
        FROM preassigned_prize_slots
@@ -814,39 +799,199 @@ export async function validateLoanForPreassignedSlot(
     }
   }
 
+  // 7. Check whether the scope draw is IN_PROGRESS or COMPLETED (and whether completed random RSM draw can be safely replaced)
+  const [existingBatches]: any = await db.query(
+    `SELECT batch_id, status
+       FROM draw_batches
+      WHERE draw_level = ?
+        AND scope_id = ?
+        AND COALESCE(NULLIF(UPPER(TRIM(sub_draw)), ''), 'MAIN') = ?
+        AND status IN ('IN_PROGRESS', 'COMPLETED')
+      ORDER BY FIELD(status, 'IN_PROGRESS', 'COMPLETED'), id DESC
+      LIMIT 1`,
+    [slotMeta.draw_level, targetScopeId, slotMeta.sub_draw.toUpperCase()]
+  );
+
+  const canonicalDetails = await fetchCouponsAndOtherLoansForCustomer(db, normalizedLoan, customerId);
+  const couponIds = canonicalDetails.couponIds;
+
+  const buildResolvedPayload = (): ResolvedPreassignedLoan => ({
+    loan_number: normalizedLoan,
+    customer_id: customerId,
+    customer_name: String(head.customer_name || ''),
+    customer_mobile: String(head.customer_mobile || ''),
+    retailer_id: retailerId,
+    retailer_ref_id: head.retailer_ref_id ? String(head.retailer_ref_id) : null,
+    shop_name: String(head.shop_name || ''),
+    retailer_owner_name: head.retailer_owner_name ? String(head.retailer_owner_name) : null,
+    retailer_contact_no: head.retailer_contact_no ? String(head.retailer_contact_no) : null,
+    reference_coupon_id: couponIds[0],
+    coupon_count: couponIds.length,
+    coupon_ids: couponIds,
+    coupons: canonicalDetails.coupons,
+    other_customer_loans: canonicalDetails.otherLoans,
+    location_id: locationId,
+    location_name: head.location_name ? String(head.location_name) : null,
+    bsm_id: bsmId,
+    bsm_name: head.bsm_name ? String(head.bsm_name) : null,
+    asm_id: resolvedAsmId,
+    asm_name: asmUser?.name || null,
+    rsm_id: resolvedRsmId,
+    rsm_name: rsmUser.name,
+    zsm_id: resolvedZsmId,
+    zsm_name: diamondDisplayName(resolvedZsmId, zsmUser.name),
+    target_scope_id: targetScopeId,
+    target_scope_name: targetScopeName,
+  });
+
+  const checkAlreadyWonExcludingBatch = async (excludeBatchId: string | null) => {
+    const params: any[] = [
+      customerId,
+      normalizedLoan,
+      couponIds.length > 0 ? couponIds : ['__NONE__'],
+    ];
+    const excludeClause = excludeBatchId ? `AND COALESCE(w.batch_id, '') <> ?` : '';
+    if (excludeBatchId) params.push(excludeBatchId);
+    const [winnerHits]: any = await db.query(
+      `SELECT w.id, w.batch_id, w.loan_number, p.name AS prize_name
+         FROM winners w
+         LEFT JOIN prizes p ON p.id = w.prize_id
+        WHERE (w.customer_id = ?
+           OR UPPER(TRIM(w.loan_number)) = ?
+           OR w.coupon_id IN (?))
+          ${excludeClause}
+        LIMIT 1`,
+      params
+    );
+    if (winnerHits && winnerHits.length > 0) {
+      const wh = winnerHits[0];
+      return fail(
+        'ALREADY_WON',
+        `Customer "${head.customer_name}" or loan "${normalizedLoan}" has already won "${wh.prize_name || 'a prize'}" (Winner #${wh.id}, Batch ${wh.batch_id || 'N/A'}).`
+      );
+    }
+    return null;
+  };
+
+  if (existingBatches && existingBatches.length > 0) {
+    const b = existingBatches[0];
+    const batchStatus = String(b.status || '').toUpperCase();
+    if (batchStatus === 'IN_PROGRESS') {
+      return fail(
+        'SCOPE_DRAW_IN_PROGRESS',
+        `Cannot assign to ${levelLabel(slotMeta.draw_level)} "${targetScopeName}": that ${slotMeta.sub_draw === 'THAR' ? 'Thar ' : ''}draw is currently IN_PROGRESS (Batch ${b.batch_id}). Wait for it to finish or revert it first.`
+      );
+    }
+
+    const canReplaceCompletedRsm =
+      slotMeta.draw_level === 'RSM' &&
+      slotMeta.sub_draw.toUpperCase() === 'MAIN' &&
+      slotMeta.prize_key === 'ALTO';
+
+    if (!canReplaceCompletedRsm) {
+      return fail(
+        'SCOPE_DRAW_ALREADY_COMPLETED',
+        `Cannot assign to ${levelLabel(slotMeta.draw_level)} "${targetScopeName}": that ${slotMeta.sub_draw === 'THAR' ? 'Thar ' : ''}draw is already ${b.status} (Batch ${b.batch_id}).`
+      );
+    }
+
+    const [batchWinners]: any = await db.query(
+      `SELECT w.id,
+              w.customer_id,
+              c.name AS customer_name,
+              w.loan_number,
+              w.coupon_id,
+              r.shop_name,
+              p.name AS prize_name,
+              w.is_preassigned,
+              w.preassigned_slot_id
+         FROM winners w
+         LEFT JOIN customers c ON c.id = w.customer_id
+         LEFT JOIN retailers r ON r.id = w.retailer_id
+         LEFT JOIN prizes p ON p.id = w.prize_id
+        WHERE w.batch_id = ?
+        ORDER BY w.id ASC`,
+      [b.batch_id]
+    );
+
+    const hasPreassignedWinner = (batchWinners || []).some(
+      (w: any) => Number(w.is_preassigned || 0) === 1 || w.preassigned_slot_id != null
+    );
+    if (hasPreassignedWinner) {
+      return fail(
+        'SCOPE_DRAW_ALREADY_COMPLETED_PREASSIGNED',
+        `Cannot replace ${levelLabel(slotMeta.draw_level)} "${targetScopeName}" (Batch ${b.batch_id}): it already contains a preassigned winner.`
+      );
+    }
+
+    const alreadyWonErr = await checkAlreadyWonExcludingBatch(String(b.batch_id));
+    if (alreadyWonErr) {
+      return alreadyWonErr;
+    }
+
+    const oldW = batchWinners?.[0] || null;
+    const replacementInfo: ReplacementTargetInfo = {
+      batch_id: String(b.batch_id),
+      draw_level: 'RSM',
+      scope_id: targetScopeId,
+      scope_name: targetScopeName,
+      old_winner: oldW
+        ? {
+            winner_id: Number(oldW.id),
+            customer_id: Number(oldW.customer_id),
+            customer_name: String(oldW.customer_name || ''),
+            loan_number: String(oldW.loan_number || ''),
+            coupon_id: oldW.coupon_id ? String(oldW.coupon_id) : null,
+            shop_name: oldW.shop_name ? String(oldW.shop_name) : null,
+            prize_name: oldW.prize_name ? String(oldW.prize_name) : 'Alto',
+          }
+        : null,
+    };
+
+    const resolvedPayload = buildResolvedPayload();
+
+    if (!options?.allowCompletedRsmReplacement) {
+      return {
+        eligible: false,
+        code: 'SCOPE_DRAW_COMPLETED_CONFIRM_REPLACEMENT',
+        reason: `${levelLabel(slotMeta.draw_level)} "${targetScopeName}" already has a COMPLETED random Alto draw (Batch ${b.batch_id}${oldW ? `, Winner: ${oldW.customer_name || oldW.loan_number} / ${oldW.loan_number}` : ''}). Confirm replacement to revert that single random draw and reserve this preassigned slot.`,
+        slot: slotMeta,
+        resolved: resolvedPayload,
+        replacement_required: replacementInfo,
+      };
+    }
+
+    const expectedBatchId = String(options.expectedCompletedBatchId || '').trim();
+    if (!expectedBatchId || expectedBatchId !== String(b.batch_id)) {
+      return fail(
+        'REPLACEMENT_BATCH_MISMATCH',
+        `Completed batch confirmation mismatch for ${levelLabel(slotMeta.draw_level)} "${targetScopeName}" (expected "${expectedBatchId || 'none'}", found "${b.batch_id}"). Re-validate and try again.`
+      );
+    }
+
+    return {
+      eligible: true,
+      code: 'ELIGIBLE',
+      reason: null,
+      slot: slotMeta,
+      resolved: resolvedPayload,
+      replacement_required: replacementInfo,
+    };
+  }
+
+  // 8. Check whether customer or loan or any coupon has already won in `winners`
+  const alreadyWonErr = await checkAlreadyWonExcludingBatch(null);
+  if (alreadyWonErr) {
+    return alreadyWonErr;
+  }
+
   return {
     eligible: true,
     code: 'ELIGIBLE',
     reason: null,
     slot: slotMeta,
-    resolved: {
-      loan_number: normalizedLoan,
-      customer_id: customerId,
-      customer_name: String(head.customer_name || ''),
-      customer_mobile: String(head.customer_mobile || ''),
-      retailer_id: retailerId,
-      retailer_ref_id: head.retailer_ref_id ? String(head.retailer_ref_id) : null,
-      shop_name: String(head.shop_name || ''),
-      retailer_owner_name: head.retailer_owner_name ? String(head.retailer_owner_name) : null,
-      retailer_contact_no: head.retailer_contact_no ? String(head.retailer_contact_no) : null,
-      reference_coupon_id: couponIds[0],
-      coupon_count: couponIds.length,
-      coupon_ids: couponIds,
-      coupons: canonicalDetails.coupons,
-      other_customer_loans: canonicalDetails.otherLoans,
-      location_id: locationId,
-      location_name: head.location_name ? String(head.location_name) : null,
-      bsm_id: bsmId,
-      bsm_name: head.bsm_name ? String(head.bsm_name) : null,
-      asm_id: resolvedAsmId,
-      asm_name: asmUser?.name || null,
-      rsm_id: resolvedRsmId,
-      rsm_name: rsmUser.name,
-      zsm_id: resolvedZsmId,
-      zsm_name: diamondDisplayName(resolvedZsmId, zsmUser.name),
-      target_scope_id: targetScopeId,
-      target_scope_name: targetScopeName,
-    },
+    resolved: buildResolvedPayload(),
+    replacement_required: null,
   };
 }
 
@@ -856,9 +1001,28 @@ export async function assignPreassignedSlot(
     slotId: number;
     loanNumber: string;
     adminId: number | null;
+    adminName?: string | null;
+    adminIp?: string | null;
     notes?: string | null;
+    confirmReplaceCompletedDraw?: boolean;
+    expectedCompletedBatchId?: string | null;
   }
-): Promise<{ validation: PreassignedValidationResult; slot: PreassignedSlotView | null }> {
+): Promise<{
+  validation: PreassignedValidationResult;
+  slot: PreassignedSlotView | null;
+  revertedBatch: {
+    batch_id: string;
+    draw_level: string;
+    scope_id: number;
+    scope_name: string;
+    reverted_winners_count: number;
+  } | null;
+}> {
+  if (params.confirmReplaceCompletedDraw) {
+    const { ensureDrawRevertSchema } = await import('./luckyDrawService');
+    await ensureDrawRevertSchema(pool);
+  }
+
   const conn = await pool.getConnection();
   let lockAcquired = false;
 
@@ -877,6 +1041,8 @@ export async function assignPreassignedSlot(
 
     const validation = await validateLoanForPreassignedSlot(conn, params.slotId, params.loanNumber, {
       lockSlotRow: true,
+      allowCompletedRsmReplacement: Boolean(params.confirmReplaceCompletedDraw),
+      expectedCompletedBatchId: params.expectedCompletedBatchId ?? null,
     });
     if (!validation.eligible || !validation.resolved) {
       await conn.rollback();
@@ -884,11 +1050,48 @@ export async function assignPreassignedSlot(
       return {
         validation,
         slot: currentSlots.find((s) => s.id === params.slotId) || null,
+        revertedBatch: null,
       };
     }
 
     const r = validation.resolved;
     const action = existing.status === 'RESERVED' && existing.loan_number ? 'CHANGE' : 'ASSIGN';
+
+    let revertedBatch: {
+      batch_id: string;
+      draw_level: string;
+      scope_id: number;
+      scope_name: string;
+      reverted_winners_count: number;
+    } | null = null;
+    let replacedBatchId: string | null = null;
+
+    if (validation.replacement_required) {
+      if (!params.confirmReplaceCompletedDraw) {
+        throw new Error('Explicit admin confirmation is required to replace a completed random draw.');
+      }
+      replacedBatchId = validation.replacement_required.batch_id;
+      const { revertDrawBatchOnConnection } = await import('./luckyDrawService');
+      const revertReason = `Replaced completed random Alto draw for ${r.rsm_name} (${levelLabel('RSM')}) when reserving ${validation.slot.prize_name} Slot ${validation.slot.slot_number} for loan ${r.loan_number}`;
+      const revertResult = await revertDrawBatchOnConnection(
+        conn,
+        replacedBatchId,
+        Number(params.adminId || 1),
+        String(params.adminIp || '127.0.0.1'),
+        revertReason,
+        {
+          adminName: params.adminName || undefined,
+          revertScope: 'BATCH',
+        }
+      );
+      revertedBatch = {
+        batch_id: revertResult.batch_id,
+        draw_level: revertResult.draw_level,
+        scope_id: revertResult.scope_id,
+        scope_name: revertResult.scope_name,
+        reverted_winners_count: revertResult.reverted_winners_count,
+      };
+    }
 
     await conn.query(
       `UPDATE preassigned_prize_slots
@@ -926,12 +1129,18 @@ export async function assignPreassignedSlot(
       ]
     );
 
+    const auditReason = params.notes
+      ? String(params.notes).trim().slice(0, 500)
+      : replacedBatchId
+      ? `Replaced completed random draw batch ${replacedBatchId}`
+      : null;
+
     await conn.query(
       `INSERT INTO preassigned_prize_slot_audits
          (slot_id, prize_key, slot_number, action, old_status, new_status,
           old_loan_number, new_loan_number, old_customer_id, new_customer_id,
-          old_target_scope_id, new_target_scope_id, reason, admin_id)
-       VALUES (?, ?, ?, ?, ?, 'RESERVED', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          old_target_scope_id, new_target_scope_id, batch_id, reason, admin_id)
+       VALUES (?, ?, ?, ?, ?, 'RESERVED', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         existing.id,
         existing.prize_key,
@@ -944,7 +1153,8 @@ export async function assignPreassignedSlot(
         r.customer_id,
         existing.target_scope_id,
         r.target_scope_id,
-        params.notes ? String(params.notes).trim().slice(0, 500) : null,
+        replacedBatchId,
+        auditReason,
         params.adminId,
       ]
     );
@@ -955,6 +1165,7 @@ export async function assignPreassignedSlot(
     return {
       validation,
       slot: updatedSlots.find((s) => s.id === params.slotId) || null,
+      revertedBatch,
     };
   } catch (err: any) {
     await conn.rollback().catch(() => {});

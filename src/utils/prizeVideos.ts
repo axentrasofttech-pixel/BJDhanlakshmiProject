@@ -17,8 +17,8 @@ export interface PrizeVideoEntry {
 }
 
 export const PRIZE_VIDEOS: PrizeVideoEntry[] = [
-  { label: 'Thar', src: '/assets/videos/thar.mp4', names: ['thar'], prizeIds: [42], revealLabel: 'GRAND PRIZE WINNER' },
-  { label: 'Alto', src: '/assets/videos/alto.mp4', names: ['alto'], prizeIds: [44] },
+  { label: 'Thar', src: '/assets/videos/thar.MP4', names: ['thar'], prizeIds: [42], revealLabel: 'GRAND PRIZE WINNER' },
+  { label: 'Alto', src: '/assets/videos/alto.MP4', names: ['alto'], prizeIds: [44] },
   { label: 'Honda Activa', src: '/assets/videos/activa.mp4', names: ['activa'], prizeIds: [70] },
 ];
 
@@ -35,6 +35,11 @@ export function prizeVideoFor(prizeName?: unknown, prizeId?: unknown): string | 
     }
   }
   return null;
+}
+
+/** True only for the Thar grand-prize video (keeps Alto, Activa, and other prize videos muted). */
+export function isTharVideoSrc(src?: string | null): boolean {
+  return /\/assets\/videos\/thar\.mp4$/i.test(String(src || '').trim());
 }
 
 /** The first winner (in display order) whose prize has a video, with its video URL. */

@@ -755,7 +755,6 @@ export default function HierarchyAllCouponsView({ user }: HierarchyAllCouponsVie
                     <TableHead className="py-3 px-4 text-[11px] font-bold text-slate-600 uppercase tracking-wider text-left">Customer Mobile</TableHead>
                     <TableHead className="py-3 px-4 text-[11px] font-bold text-slate-600 uppercase tracking-wider text-left">Status</TableHead>
                     <TableHead className="py-3 px-4 text-[11px] font-bold text-slate-600 uppercase tracking-wider text-left">Generated Date</TableHead>
-                    <TableHead className="py-3 px-4 text-[11px] font-bold text-slate-600 uppercase tracking-wider text-left">Assigned Date</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -834,11 +833,6 @@ export default function HierarchyAllCouponsView({ user }: HierarchyAllCouponsVie
                         {/* Generated Date */}
                         <TableCell className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
                           {coupon.created_at ? formatISTDate(coupon.created_at) : '—'}
-                        </TableCell>
-
-                        {/* Assigned to Customer Date */}
-                        <TableCell className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">
-                          {isAssigned && coupon.assigned_at ? formatISTDate(coupon.assigned_at) : '—'}
                         </TableCell>
                       </TableRow>
                     );

@@ -1862,7 +1862,6 @@ export const HierarchyTreePage: React.FC = () => {
                         <th className="py-3 px-4">Phone</th>
                         <th className="py-3 px-4">Loan Number(s)</th>
                         <th className="py-3 px-4 text-center">Coupons</th>
-                        <th className="py-3 px-4">Assigned Date</th>
                         <th className="py-3 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
@@ -1877,7 +1876,6 @@ export const HierarchyTreePage: React.FC = () => {
                           <td className="py-3 px-4 text-[#5F6878] font-mono">{cust.mobile}</td>
                           <td className="py-3 px-4 text-[#172033] font-mono">{cust.loan_numbers || '—'}</td>
                           <td className="py-3 px-4 text-center font-bold text-[#1557B0]">{cust.coupon_count}</td>
-                          <td className="py-3 px-4 text-[#5F6878]">{formatISTDate(cust.created_at)}</td>
                           <td className="py-3 px-4 text-right">
                             <Button
                               size="sm"
@@ -2063,7 +2061,6 @@ export const HierarchyTreePage: React.FC = () => {
                             <th className="py-3 px-4">Loan Number</th>
                             <th className="py-3 px-4 text-center">Status</th>
                             <th className="py-3 px-4">Purchased From (Shop)</th>
-                            <th className="py-3 px-4">Assigned Date</th>
                             <th className="py-3 px-4 text-center">Draw Winner?</th>
                           </tr>
                         </thead>
@@ -2081,9 +2078,6 @@ export const HierarchyTreePage: React.FC = () => {
                               </td>
                               <td className="py-3 px-4 font-medium text-[#172033]">
                                 {c.shop_name}
-                              </td>
-                              <td className="py-3 px-4 text-[#5F6878]">
-                                {formatISTDate(c.assigned_at)}
                               </td>
                               <td className="py-3 px-4 text-center">
                                 {c.is_winner ? (

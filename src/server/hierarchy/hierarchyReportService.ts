@@ -1590,8 +1590,7 @@ export async function getScopedCouponReports(pool: any, caller: HierarchyUser, o
          r.id as shop_id, r.shop_name, r.owner_name,
          bsm.id as bsm_id, bsm.name as bsm_name,
          cust.id as customer_id, cust.name as customer_name, cust.mobile as customer_mobile,
-         cc.loan_number,
-         cc.assigned_at
+         cc.loan_number
        FROM (
          SELECT c.id
          FROM coupons c FORCE INDEX (idx_coupons_created_at)
@@ -1623,8 +1622,7 @@ export async function getScopedCouponReports(pool: any, caller: HierarchyUser, o
          r.id as shop_id, r.shop_name, r.owner_name,
          bsm.id as bsm_id, bsm.name as bsm_name,
          cust.id as customer_id, cust.name as customer_name, cust.mobile as customer_mobile,
-         cc.loan_number,
-         cc.assigned_at
+         cc.loan_number
        FROM coupons c
        JOIN retailers r ON c.retailer_id = r.id
        LEFT JOIN locations l ON COALESCE(c.location_id, r.location_id) = l.id
@@ -1650,7 +1648,6 @@ export async function getScopedCouponReports(pool: any, caller: HierarchyUser, o
       is_winner: Boolean(c.is_winner),
       expiry: c.expiry,
       created_at: c.created_at,
-      assigned_at: c.assigned_at || null,
       location_id: c.location_id || null,
       location_name: c.location_name || null,
       shop: {

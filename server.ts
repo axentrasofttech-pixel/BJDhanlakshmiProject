@@ -2919,10 +2919,17 @@ async function startServer() {
     try {
       const slotId = Number(req.body?.slotId || 0);
       const loanNumber = String(req.body?.loanNumber || "");
+      const confirmReplaceCompletedDraw = Boolean(req.body?.confirmReplaceCompletedDraw);
+      const expectedCompletedBatchId = req.body?.expectedCompletedBatchId
+        ? String(req.body.expectedCompletedBatchId)
+        : null;
       if (!slotId) {
         return res.status(400).json({ success: false, message: "slotId is required" });
       }
-      const validation = await validateLoanForPreassignedSlot(pool, slotId, loanNumber);
+      const validation = await validateLoanForPreassignedSlot(pool, slotId, loanNumber, {
+        allowCompletedRsmReplacement: confirmReplaceCompletedDraw,
+        expectedCompletedBatchId,
+      });
       res.json({ success: validation.eligible, validation });
     } catch (err: any) {
       console.error("POST /api/admin/preassigned-prizes/validate error:", err);
@@ -2935,18 +2942,31 @@ async function startServer() {
       const slotId = Number(req.body?.slotId || 0);
       const loanNumber = String(req.body?.loanNumber || "");
       const notes = req.body?.notes ? String(req.body.notes) : null;
-      const adminId = Number((req as any).user?.id || 1);
+      const confirmReplaceCompletedDraw = Boolean(req.body?.confirmReplaceCompletedDraw);
+      const expectedCompletedBatchId = req.body?.expectedCompletedBatchId
+        ? String(req.body.expectedCompletedBatchId)
+        : null;
+      const adminUser = (req as any).user || {};
+      const adminId = Number(adminUser.id || 1);
+      const adminName = String(adminUser.name || adminUser.email || adminUser.username || "Admin");
+      const adminIp = req.ip || req.socket.remoteAddress || "127.0.0.1";
       if (!slotId) {
         return res.status(400).json({ success: false, message: "slotId is required" });
       }
-      const { validation, slot } = await assignPreassignedSlot(pool, {
+      const { validation, slot, revertedBatch } = await assignPreassignedSlot(pool, {
         slotId,
         loanNumber,
         adminId,
+        adminName,
+        adminIp,
         notes,
+        confirmReplaceCompletedDraw,
+        expectedCompletedBatchId,
       });
       if (!validation.eligible) {
-        return res.status(400).json({
+        const status =
+          validation.code === "SCOPE_DRAW_COMPLETED_CONFIRM_REPLACEMENT" ? 409 : 400;
+        return res.status(status).json({
           success: false,
           code: validation.code,
           message: validation.reason || "Loan is not eligible for this slot",
@@ -2954,11 +2974,22 @@ async function startServer() {
           slot,
         });
       }
+      if (revertedBatch) {
+        io.emit("BATCH_DRAW_REVERTED", {
+          batchId: revertedBatch.batch_id,
+          drawLevel: revertedBatch.draw_level,
+          scopeId: revertedBatch.scope_id,
+          scopeName: revertedBatch.scope_name,
+        });
+      }
       res.json({
         success: true,
-        message: `${validation.slot.prize_name} Slot ${validation.slot.slot_number} reserved for loan ${validation.resolved?.loan_number}.`,
+        message: revertedBatch
+          ? `${validation.slot.prize_name} Slot ${validation.slot.slot_number} reserved for loan ${validation.resolved?.loan_number} (reverted completed random batch ${revertedBatch.batch_id}).`
+          : `${validation.slot.prize_name} Slot ${validation.slot.slot_number} reserved for loan ${validation.resolved?.loan_number}.`,
         validation,
         slot,
+        revertedBatch,
       });
     } catch (err: any) {
       console.error("PUT /api/admin/preassigned-prizes/slot error:", err);

@@ -19,8 +19,6 @@ export interface WinnerRow {
   customer_mobile: string;
   loan_number: string;
   coupon_code: string;
-  /** "07 Dec 2026, 03:45 pm" (IST): when the winning coupon was assigned to the customer; '' when unknown */
-  coupon_assigned_ist?: string;
   prize_id: number;
   prize_name: string;
   draw_level: string;
@@ -492,7 +490,6 @@ function WinnersTable(props: { rows: WinnerRow[]; hideShop?: boolean; showDiamon
               <span>{t('winnersExplorer.colMobile')}: <b className="font-mono text-gray-800">{w.customer_mobile}</b></span>
               <span>{t('winnersExplorer.colCoupon')}: <b className="font-mono text-gray-800 break-all">{w.coupon_code}</b></span>
               <span>{t('winnersExplorer.colLocation')}: <b className="text-gray-800">{w.location_name || '—'}</b></span>
-              <span className="col-span-2">{t('winnersExplorer.colCouponAssigned')}: <b className="text-gray-800">{w.coupon_assigned_ist || '—'}</b></span>
               {!props.hideShop && <span className="col-span-2">{t('winnersExplorer.colShop')}: <b className="text-gray-800">{w.shop_name}</b></span>}
               {props.showDiamond && <span className="col-span-2">{t('winnersExplorer.colDiamond')}: <b className="text-gray-800">{w.diamond_name || '—'}</b></span>}
               <span className="col-span-2">{t('winnersExplorer.colDate')}: <b className="text-gray-800">{w.declared_at_ist}</b></span>
@@ -509,7 +506,6 @@ function WinnersTable(props: { rows: WinnerRow[]; hideShop?: boolean; showDiamon
               <th className={`${cell} font-bold`}>{t('winnersExplorer.colMobile')}</th>
               <th className={`${cell} font-bold`}>{t('winnersExplorer.colLoan')}</th>
               <th className={`${cell} font-bold`}>{t('winnersExplorer.colCoupon')}</th>
-              <th className={`${cell} font-bold`}>{t('winnersExplorer.colCouponAssigned')}</th>
               <th className={`${cell} font-bold`}>{t('winnersExplorer.colPrize')}</th>
               <th className={`${cell} font-bold`}>{t('winnersExplorer.colLevel')}</th>
               <th className={`${cell} font-bold`}>{t('winnersExplorer.colLocation')}</th>
@@ -526,7 +522,6 @@ function WinnersTable(props: { rows: WinnerRow[]; hideShop?: boolean; showDiamon
                 <td className={`${cell} font-mono text-xs text-gray-700 whitespace-nowrap`}>{w.customer_mobile}</td>
                 <td className={`${cell} font-mono text-xs font-semibold text-[#1557B0] break-all`}>{w.loan_number || '—'}</td>
                 <td className={`${cell} font-mono text-xs text-gray-700 break-all`}>{w.coupon_code}</td>
-                <td className={`${cell} text-xs text-gray-600 whitespace-nowrap`} title={w.coupon_assigned_ist || undefined}>{dateTwoLines(w.coupon_assigned_ist)}</td>
                 <td className={`${cell} font-semibold text-gray-800`}>{w.prize_name}</td>
                 <td className={`${cell} whitespace-nowrap`}><span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">{levelLabel(w.draw_level)}</span></td>
                 <td className={`${cell} text-gray-700`}>{w.location_name || '—'}</td>

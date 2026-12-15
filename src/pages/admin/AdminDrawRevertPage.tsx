@@ -240,6 +240,7 @@ export function AdminDrawRevertPage() {
           title="Preassigned Vehicle Assignments"
           refreshSignal={preassignedRefreshSignal}
           compactHeader
+          onSlotUpdated={loadCounts}
         />
       )}
 

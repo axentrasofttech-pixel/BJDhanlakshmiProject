@@ -347,7 +347,7 @@ export default function SpinWheel({
 
   const effectiveCandidateLoanNumbers = propCandidateLoanNumbers && propCandidateLoanNumbers.length > 0
     ? propCandidateLoanNumbers
-    : segments.map(s => s.loanNumber).filter((num): num is string => Boolean(num));
+    : allSegments.map(s => s.loanNumber).filter((num): num is string => Boolean(num));
 
   const effectiveWinnerCustomerName = propWinnerCustomerName !== undefined
     ? propWinnerCustomerName
@@ -378,7 +378,7 @@ export default function SpinWheel({
       className="flex flex-col items-center select-none relative w-full overflow-visible"
       data-wheel-layout={showRightRail ? 'side-rail' : 'stack'}
     >
-      {/* Broadcast row: wheel centered with the vertical loan-number slider aligned on its right */}
+      {/* Broadcast row: centered spinning wheel flanked symmetrically by LEFT and RIGHT vertical loan-number reels */}
       <div
         data-wheel-row=""
         className={
@@ -392,11 +392,31 @@ export default function SpinWheel({
           showRightRail
             ? (wheelSymmetric
               ? { gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', columnGap: 'clamp(20px, 2.6vw, 44px)' }
-              : { gap: 'clamp(12px, 2.2vw, 32px)' })
+              : { gap: 'clamp(8px, 1.8vw, 24px)' })
             : undefined
         }
       >
-        {showRightRail && wheelSymmetric && <div aria-hidden="true" />}
+        {showRightRail && (
+          <div
+            data-wheel-rail-left=""
+            className={wheelSymmetric ? 'justify-self-end shrink-0 z-20' : 'shrink-0 z-20'}
+          >
+            <LoanNumberSlotMachine
+              winningLoanNumber={effectiveWinningLoanNumber}
+              candidateLoanNumbers={effectiveCandidateLoanNumbers}
+              isSpinning={internalSpinning || isSpinning}
+              spinDurationMs={activeRemainingMs}
+              hasLanded={hasLanded}
+              winnerCustomerName={effectiveWinnerCustomerName}
+              idleMessage={slotMachineIdleMessage}
+              variant="broadcast"
+              vertical
+              side="left"
+              rollDirection="up"
+              showFullLoanNumbers={showFullLoanNumbers}
+            />
+          </div>
+        )}
 
         {/* Main Container */}
         <div
@@ -598,7 +618,7 @@ export default function SpinWheel({
           </div>
         </div>
 
-        {/* Broadcast: vertical loan-number slider on the RIGHT of the wheel, countdown pill ONLY below */}
+        {/* Broadcast: right vertical rolling loan-number reel flanking the wheel */}
         {isBroadcast ? (
           <>
             {showSlotMachine && (
@@ -617,6 +637,8 @@ export default function SpinWheel({
                   idleMessage={slotMachineIdleMessage}
                   variant="broadcast"
                   vertical
+                  side="right"
+                  rollDirection="down"
                   showFullLoanNumbers={showFullLoanNumbers}
                 />
               </div>

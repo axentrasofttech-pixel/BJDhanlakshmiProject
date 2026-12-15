@@ -11,14 +11,12 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import {
   DECLARED_AT,
-  EXCEL_DATETIME_FORMAT,
   EXPORT_MAX_ROWS,
   HIERARCHY_COLUMNS,
   SELECT_COLUMNS,
   SHOP_CONTACT_COLUMN,
   WinnersFilters,
   buildBase,
-  excelISTDate,
   exportCellLength,
   mapRow,
 } from './winnersQueryService';
@@ -168,12 +166,10 @@ const slug = (s: string) => s.normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '_').r
 export const prizeExportFilename = (kind: 'pdf' | 'xlsx', prizeName: string) => `winners_${slug(prizeName)}_${getTodayIST()}.${kind}`;
 export const prizeExportTitle = (prizeName: string) => `Dhanlakshmi Mahaevents — ${prizeName} Winners`;
 
-export const PRIZE_EXPORT_COLUMNS = ['#', 'Name', 'Mobile', 'Loan No.', 'Coupon', 'Coupon Assigned (IST)', 'Level', 'Location', 'Shop', 'Diamond'];
-/** Position (0-based) of "Coupon Assigned": text in the PDF, a real date cell in Excel. */
-const ASSIGNED_COL = 5;
+export const PRIZE_EXPORT_COLUMNS = ['#', 'Name', 'Mobile', 'Loan No.', 'Coupon', 'Level', 'Location', 'Shop', 'Diamond'];
 export const prizeExportRow = (w: any, i: number): (string | number)[] => [
   i + 1, w.customer_name || '', w.customer_mobile || '', w.loan_number || '', w.coupon_code || '',
-  w.coupon_assigned_ist || '—', levelLabel(w.draw_level), String(w.location_name || ''), w.shop_name || '', w.diamond_short || '',
+  levelLabel(w.draw_level), String(w.location_name || ''), w.shop_name || '', w.diamond_short || '',
 ];
 
 function filterNote(f: PrizeFilters, diamondName?: string) {
@@ -197,15 +193,10 @@ export async function streamPrizeWorkbook(out: NodeJS.WritableStream, d: PrizeWi
   wb.created = new Date();
   const HEADER_ROW = 5;
   const n = PRIZE_EXPORT_COLUMNS.length;
-  const data: (string | number | Date)[][] = d.winners.map((w: any, i: number) => {
-    const r: (string | number | Date)[] = prizeExportRow(w, i);
-    r[ASSIGNED_COL] = excelISTDate(w.coupon_assigned_at);
-    return r;
-  });
+  const data: (string | number)[][] = d.winners.map((w: any, i: number) => prizeExportRow(w, i));
   const ws = wb.addWorksheet(d.prize.prize_name.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31) || 'Winners', { views: [{ state: 'frozen', ySplit: HEADER_ROW }] });
   ws.columns = PRIZE_EXPORT_COLUMNS.map((h, i) => ({
     width: Math.min(50, Math.max(6, data.reduce((m: number, r) => Math.max(m, exportCellLength(r[i])), h.length + 2) + 2)),
-    ...(i === ASSIGNED_COL ? { style: { numFmt: EXCEL_DATETIME_FORMAT, alignment: { horizontal: 'left' as const } } } : {}),
   }));
   const title = (row: number, text: string, style: 'title' | 'sub' | 'note') => {
     ws.mergeCells(row, 1, row, n);
@@ -257,7 +248,7 @@ const HEAD_H = 20;
 const FIRST_HEADER_H = 92;
 const CONT_HEADER_H = 50;
 const COLS: { w: number; align?: 'left' | 'right' | 'center' }[] = [
-  { w: 24, align: 'right' }, { w: 122 }, { w: 66 }, { w: 82 }, { w: 68 }, { w: 108 }, { w: 48 }, { w: 98 }, { w: 108 }, { w: 58 },
+  { w: 24, align: 'right' }, { w: 148 }, { w: 66 }, { w: 98 }, { w: 82 }, { w: 48 }, { w: 122 }, { w: 128 }, { w: 66 },
 ];
 const rowsOn = (headerH: number) => Math.floor((TABLE_BOTTOM - (TOP + headerH) - HEAD_H) / ROW_H);
 export const PRIZE_FIRST_PAGE_ROWS = rowsOn(FIRST_HEADER_H);

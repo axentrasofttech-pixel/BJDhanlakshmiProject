@@ -64,7 +64,6 @@ import AdminOverview from './AdminOverview';
 
 import { AdminDrawsDashboard } from './AdminDrawsDashboard';
 import { AdminDrawRevertPage } from './AdminDrawRevertPage';
-import { AdminPreassignedPrizesPage } from './AdminPreassignedPrizesPage';
 import { AdminSpinWheel } from './AdminSpinWheel';
 import { AdminBatchDraw } from './AdminBatchDraw';
 import LiveScreen from '../LiveScreen';
@@ -135,7 +134,7 @@ export default function AdminDashboardPage() {
     };
 
     const loadInquiriesCount = () => {
-      const token = sessionStorage.getItem('admin_token') || localStorage.getItem('token') || localStorage.getItem('adminToken') || sessionStorage.getItem('admin');
+      const token = sessionStorage.getItem('admin_token') || localStorage.getItem('admin_token') || localStorage.getItem('token') || localStorage.getItem('adminToken') || '';
       fetch("/api/admin/contact-messages?status=new&limit=1", {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       })
@@ -149,7 +148,7 @@ export default function AdminDashboardPage() {
     };
 
     const loadPendingCouponsCount = () => {
-      const token = sessionStorage.getItem('admin_token') || localStorage.getItem('token') || localStorage.getItem('adminToken') || sessionStorage.getItem('admin');
+      const token = sessionStorage.getItem('admin_token') || localStorage.getItem('admin_token') || localStorage.getItem('token') || localStorage.getItem('adminToken') || '';
       fetch("/api/admin/coupon-purchases/manual-summary", {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       })
@@ -195,8 +194,7 @@ export default function AdminDashboardPage() {
     { name: t('adminDashboard.navCommissionGeneration'), path: '/admin/commission-generation', icon: IndianRupee },
     { name: t('adminDashboard.navWinners'), path: '/admin/winners', icon: Award },
     { name: 'Lucky Draw', path: '/admin/draws', icon: Award },
-    // Hidden from sidebar navigation; direct routes (/admin/preassigned-prizes, /admin/draw-revert) remain active:
-    // { name: 'Preassigned Vehicles', path: '/admin/preassigned-prizes', icon: Award },
+    // Hidden from sidebar navigation; direct route (/admin/draw-revert) remains active:
     // { name: 'Draw Revert / Reset', path: '/admin/draw-revert', icon: RotateCcw },
     { name: t('adminDashboard.navPrizes'), path: '/admin/prizes', icon: Award },
     { name: t('adminDashboard.navNotifications'), path: '/admin/notifications', icon: Bell },
@@ -447,7 +445,7 @@ export default function AdminDashboardPage() {
               <Route path="/event-packages" element={<AdminEventPackages />} />
               <Route path="/retailers/*" element={<AdminRetailers />} />
               <Route path="/draws" element={<AdminDrawsDashboard />} />
-              <Route path="/preassigned-prizes" element={<AdminPreassignedPrizesPage />} />
+              <Route path="/preassigned-prizes" element={<Navigate to="/admin/draw-revert" replace />} />
               <Route path="/draw-revert" element={<AdminDrawRevertPage />} />
               <Route path="/draws/spin/:prizeId" element={legacyDrawEnabled ? <AdminSpinWheel /> : <Navigate to="/admin/draws" replace />} />
               <Route path="/draws/batch/:prizeId" element={legacyDrawEnabled ? <AdminBatchDraw /> : <Navigate to="/admin/draws" replace />} />
@@ -570,7 +568,7 @@ export function AdminCustomers() {
         params.set('zsm_id', String(selectedDiamond));
       }
 
-      const token = sessionStorage.getItem('admin_token') || localStorage.getItem('token') || localStorage.getItem('adminToken') || sessionStorage.getItem('admin') || '';
+      const token = sessionStorage.getItem('admin_token') || localStorage.getItem('admin_token') || localStorage.getItem('token') || localStorage.getItem('adminToken') || '';
       const headers: Record<string, string> = { ...scopeHeader };
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
@@ -598,8 +596,7 @@ export function AdminCustomers() {
         c.shop_name || '—',
         c.retailer_name || '—',
         c.retailer_mobile || '—',
-        Number(c.purchase || 0),
-        c.created_at ? formatISTDate(c.created_at) : '—'
+        Number(c.purchase || 0)
       ]);
 
       const totalPurchase = exportList.reduce((acc, c) => acc + Number(c.purchase || 0), 0);
@@ -612,8 +609,7 @@ export function AdminCustomers() {
         '',
         '',
         'Total Purchase:',
-        totalPurchase,
-        ''
+        totalPurchase
       ];
 
       await exportToExcel({
@@ -630,8 +626,7 @@ export function AdminCustomers() {
           { header: 'Shop Name', width: 24 },
           { header: 'Retailer Name', width: 20 },
           { header: 'Retailer Phone', width: 16, align: 'center' },
-          { header: 'Purchase (₹)', width: 16, align: 'right', numFmt: '₹#,##0.00' },
-          { header: 'Assigned Date', width: 18, align: 'center' }
+          { header: 'Purchase (₹)', width: 16, align: 'right', numFmt: '₹#,##0.00' }
         ],
         rows,
         totalRow
@@ -671,7 +666,7 @@ export function AdminCustomers() {
       params.set('zsm_id', String(selectedDiamond));
     }
 
-    const token = sessionStorage.getItem('admin_token') || localStorage.getItem('token') || localStorage.getItem('adminToken') || sessionStorage.getItem('admin') || '';
+    const token = sessionStorage.getItem('admin_token') || localStorage.getItem('admin_token') || localStorage.getItem('token') || localStorage.getItem('adminToken') || '';
     const headers: Record<string, string> = { ...scopeHeader };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;

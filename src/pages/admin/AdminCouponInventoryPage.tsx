@@ -2445,17 +2445,11 @@ const pageNumbers = useMemo(() => {
                     <span className="text-[11px] text-slate-400">Loan Number:</span>
                     <p className="font-mono font-bold text-slate-900 text-xs">{selectedCoupon.customer_loan_number || '—'}</p>
                   </div>
-                  <div className="flex items-center justify-between pt-1">
-                    <div>
-                      <span className="text-[10px] text-slate-400">Bill Amount:</span>
-                      <p className="font-bold text-emerald-600 text-xs">
-                        {selectedCoupon.customer_amount ? `₹${Number(selectedCoupon.customer_amount).toFixed(2)}` : '-'}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-400">Assigned:</span>
-                      <p className="font-medium text-slate-700 text-xs">{formatDate(selectedCoupon.assigned_at)}</p>
-                    </div>
+                  <div className="pt-1">
+                    <span className="text-[10px] text-slate-400">Bill Amount:</span>
+                    <p className="font-bold text-emerald-600 text-xs">
+                      {selectedCoupon.customer_amount ? `₹${Number(selectedCoupon.customer_amount).toFixed(2)}` : '-'}
+                    </p>
                   </div>
                 </>
               ) : (

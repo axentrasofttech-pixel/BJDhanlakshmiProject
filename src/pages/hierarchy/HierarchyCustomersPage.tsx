@@ -604,7 +604,6 @@ export default function HierarchyCustomersPage({
                       <TableHead className="text-xs">Loan Number(s)</TableHead>
                       <TableHead className="text-xs">Assigned to Customer</TableHead>
                       <TableHead className="text-xs">Retailer / Shop</TableHead>
-                      <TableHead className="text-xs">Latest Assignment</TableHead>
                       <TableHead className="text-xs">Registered Date</TableHead>
                       <TableHead className="text-xs text-center">Status</TableHead>
                     </TableRow>
@@ -628,9 +627,6 @@ export default function HierarchyCustomersPage({
                         </TableCell>
                         <TableCell className="text-xs text-neutral-700 max-w-[180px] truncate" title={cust.shop_names || undefined}>
                           {cust.shop_names || '—'}
-                        </TableCell>
-                        <TableCell className="text-xs text-neutral-600">
-                          {cust.latest_assigned_at ? formatISTDate(cust.latest_assigned_at) : '—'}
                         </TableCell>
                         <TableCell className="text-xs text-neutral-500">
                           {formatISTDate(cust.created_at)}

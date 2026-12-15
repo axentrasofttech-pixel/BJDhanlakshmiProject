@@ -3807,8 +3807,7 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
                   COUNT(DISTINCT cc.coupon_id) as total_coupons,
                   GROUP_CONCAT(DISTINCT cc.loan_number SEPARATOR ', ') as loan_numbers,
                   GROUP_CONCAT(DISTINCT r.shop_name SEPARATOR ', ') as shop_names,
-                  GROUP_CONCAT(DISTINCT loc.location_name SEPARATOR ', ') as location_names,
-                  MAX(cc.assigned_at) as latest_assigned_at
+                  GROUP_CONCAT(DISTINCT loc.location_name SEPARATOR ', ') as location_names
            ${dataJoinSQL}
            ${whereSQL}
            GROUP BY cust.id, cust.name, cust.mobile, cust.created_at, cust.is_disqualified
@@ -3927,8 +3926,7 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
            COUNT(DISTINCT cc.coupon_id) as total_coupons,
            GROUP_CONCAT(DISTINCT cc.loan_number SEPARATOR ', ') as loan_numbers,
            GROUP_CONCAT(DISTINCT r.shop_name SEPARATOR ', ') as shop_names,
-           GROUP_CONCAT(DISTINCT loc.location_name SEPARATOR ', ') as location_names,
-           MAX(cc.assigned_at) as latest_assigned_at
+           GROUP_CONCAT(DISTINCT loc.location_name SEPARATOR ', ') as location_names
          ${joinSQL}
          ${whereSQL}
          GROUP BY cust.id, cust.name, cust.mobile, cust.created_at, cust.is_disqualified
@@ -3956,7 +3954,7 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
       });
 
       // Row 1: Report Title Banner
-      worksheet.mergeCells('A1:J1');
+      worksheet.mergeCells('A1:I1');
       const titleCell = worksheet.getCell('A1');
       titleCell.value = targetShop
         ? `B.J. DHANLAKSHMI MAHAEVENTS — ${targetShop.shop_name.toUpperCase()} CUSTOMERS REPORT`
@@ -3971,7 +3969,7 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
       worksheet.getRow(1).height = 36;
 
       // Row 2: Subtitle / Scope Details
-      worksheet.mergeCells('A2:J2');
+      worksheet.mergeCells('A2:I2');
       const subtitleCell = worksheet.getCell('A2');
       const generatedAt = formatISTDateTime(new Date());
       const scopeDetails = [
@@ -3979,7 +3977,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
         targetShop ? `Retailer: ${targetShop.shop_name} (Owner: ${targetShop.owner_name || 'N/A'})` : '',
         targetShop?.location_name ? `Territory: ${targetShop.location_name}` : '',
         `Manager: ${caller.name || 'Manager'} (${caller.role})`,
-        dateFilter.hasFilter ? `Assignment Date: ${dateFilter.label}` : 'Assignment Date: All Dates',
         req.query.search ? `Search: "${req.query.search}"` : '',
         `Total Customers: ${customers.length}`
       ].filter(Boolean).join('  |  ');
@@ -4034,7 +4031,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
         'Assigned to Customer',
         'Retailer / Shop Name(s)',
         'Territory / Location',
-        'Latest Assignment Date',
         'Registered Date',
         'Status'
       ];
@@ -4049,7 +4045,7 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
           fgColor: { argb: 'FF1557B0' }
         };
         cell.alignment = {
-          horizontal: colIndex === 1 || colIndex === 3 || colIndex === 8 || colIndex === 9 || colIndex === 10 ? 'center' : (colIndex === 5 ? 'right' : 'left'),
+          horizontal: colIndex === 1 || colIndex === 3 || colIndex === 8 || colIndex === 9 ? 'center' : (colIndex === 5 ? 'right' : 'left'),
           vertical: 'middle'
         };
         cell.border = {
@@ -4064,7 +4060,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
       customers.forEach((cust: any, idx: number) => {
         const rowIndex = 7 + idx;
         const row = worksheet.getRow(rowIndex);
-        const latestDate = cust.latest_assigned_at ? formatISTDate(cust.latest_assigned_at) : '—';
         const regDate = cust.created_at ? formatISTDate(cust.created_at) : '—';
         const statusText = cust.is_disqualified ? 'Disqualified' : 'Active';
 
@@ -4076,7 +4071,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
           Number(cust.total_coupons || 0),
           cust.shop_names || '—',
           cust.location_names || '—',
-          latestDate,
           regDate,
           statusText
         ];
@@ -4087,7 +4081,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
         row.getCell(5).numFmt = '#,##0';
         row.getCell(8).alignment = { horizontal: 'center' };
         row.getCell(9).alignment = { horizontal: 'center' };
-        row.getCell(10).alignment = { horizontal: 'center' };
 
         row.height = 20;
 
@@ -4118,7 +4111,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
         '',
         '',
         totalCouponsCount,
-        '',
         '',
         '',
         '',
@@ -4153,7 +4145,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
         { width: 18 },  // Coupons Issued
         { width: 32 },  // Retailer / Shop Name(s)
         { width: 24 },  // Territory / Location
-        { width: 22 },  // Latest Assignment Date
         { width: 18 },  // Registered Date
         { width: 14 }   // Status
       ];
@@ -5275,7 +5266,7 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
       });
 
       // Banner Row
-      worksheet.mergeCells('A1:J1');
+      worksheet.mergeCells('A1:I1');
       const titleCell = worksheet.getCell('A1');
       titleCell.value = 'B.J. DHANLAKSHMI MAHAEVENTS — TERRITORY COUPONS REPORT';
       titleCell.font = { name: 'Calibri', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -5284,7 +5275,7 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
       worksheet.getRow(1).height = 36;
 
       // Subtitle
-      worksheet.mergeCells('A2:J2');
+      worksheet.mergeCells('A2:I2');
       const subtitleCell = worksheet.getCell('A2');
       const generatedAt = formatISTDateTime(new Date());
       const scopeDetails = [
@@ -5311,7 +5302,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
         'Customer Mobile Number',
         'Coupon Status',
         'Generated Date',
-        'Assigned to Customer Date',
         'Winner Status'
       ];
 
@@ -5344,7 +5334,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
           coupon.customer?.mobile || coupon.customer_mobile || '—',
           displayStatus,
           coupon.created_at ? formatISTDate(coupon.created_at) : '—',
-          (isAssigned && coupon.assigned_at) ? formatISTDate(coupon.assigned_at) : '—',
           coupon.is_winner ? 'WINNER' : '—'
         ];
         row.height = 20;
@@ -5361,7 +5350,7 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
             left: { style: 'thin', color: { argb: 'FFF1F5F9' } },
             right: { style: 'thin', color: { argb: 'FFF1F5F9' } }
           };
-          if (colNum === 1 || colNum === 2 || colNum === 7 || colNum === 8 || colNum === 9 || colNum === 10) {
+          if (colNum === 1 || colNum === 2 || colNum === 7 || colNum === 8 || colNum === 9) {
             cell.alignment = { horizontal: 'center', vertical: 'middle' };
           } else {
             cell.alignment = { horizontal: 'left', vertical: 'middle' };
@@ -5376,7 +5365,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
       totalRow.values = [
         '',
         `TOTAL (${coupons.length} COUPONS)`,
-        '',
         '',
         '',
         '',
@@ -5404,7 +5392,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
         { width: 20 },
         { width: 16 },
         { width: 18 },
-        { width: 24 },
         { width: 16 }
       ];
 
@@ -6169,7 +6156,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
           c.serial_no AS coupon_number,
           cc.loan_number,
           cc.amount AS coupon_amount,
-          cc.assigned_at,
           cust.id AS customer_id,
           cust.name AS customer_name,
           cust.mobile AS customer_mobile,
@@ -6191,7 +6177,6 @@ export function setupHierarchyRoutes(app: Express, pool: any) {
         coupon_number: String(row.coupon_number || row.coupon_id),
         loan_number: row.loan_number ? String(row.loan_number) : null,
         coupon_amount: Number(row.coupon_amount || 0),
-        assigned_at: row.assigned_at ? new Date(row.assigned_at).toISOString() : null,
         customer_id: Number(row.customer_id),
         customer_name: String(row.customer_name || '—'),
         customer_mobile: String(row.customer_mobile || '—'),

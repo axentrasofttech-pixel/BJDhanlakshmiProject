@@ -672,7 +672,6 @@ export default function HierarchyShopCustomersPage({
                       <TableHead className="text-xs font-bold text-slate-700">Customer ID</TableHead>
                       <TableHead className="text-xs font-bold text-slate-700">Mobile Number</TableHead>
                       <TableHead className="text-xs font-bold text-slate-700">Assigned Coupons</TableHead>
-                      <TableHead className="text-xs font-bold text-slate-700">Latest Assignment</TableHead>
                       <TableHead className="text-xs font-bold text-slate-700">Loan Number(s)</TableHead>
                       <TableHead className="text-xs font-bold text-slate-700">Registered Date</TableHead>
                       <TableHead className="text-xs font-bold text-slate-700 text-center">Status</TableHead>
@@ -706,12 +705,7 @@ export default function HierarchyShopCustomersPage({
                           </span>
                         </TableCell>
 
-                        {/* 5. Coupon Assignment Date */}
-                        <TableCell className="text-xs text-neutral-700 font-medium">
-                          {cust.latest_assigned_at ? formatISTDate(cust.latest_assigned_at) : '—'}
-                        </TableCell>
-
-                        {/* 6. Loan Number(s) */}
+                        {/* 5. Loan Number(s) */}
                         <TableCell className="text-xs font-mono text-neutral-600 max-w-[150px] truncate" title={cust.loan_numbers || cust.loan_number || undefined}>
                           {cust.loan_numbers || cust.loan_number || '—'}
                         </TableCell>

@@ -620,7 +620,6 @@ export const HierarchyReportsPage: React.FC = () => {
         customer_mobile: c.customer?.mobile || c.customer_mobile || '—',
         shop_name: c.shop?.name || c.shop_name || '—',
         loan_number: c.loan_number || c.customer?.loan_number || '—',
-        assigned_at: c.created_at || c.assigned_at ? formatISTDate(c.created_at || c.assigned_at) : '—',
         is_winner: c.is_winner ? 'Yes' : 'No',
       }));
 
@@ -637,7 +636,6 @@ export const HierarchyReportsPage: React.FC = () => {
           { header: 'Customer Mobile', key: 'customer_mobile', width: 16, type: 'string' },
           { header: 'Shop Name', key: 'shop_name', width: 24 },
           { header: 'Loan Number', key: 'loan_number', width: 18, type: 'string' },
-          { header: 'Assigned Date', key: 'assigned_at', width: 16 },
           { header: 'Winner?', key: 'is_winner', width: 12 },
         ],
         data: rows,

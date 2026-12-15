@@ -164,7 +164,6 @@ export interface CustomerItem {
   loan_number?: string | null;
   shop_names?: string | null;
   location_names?: string | null;
-  latest_assigned_at?: string | null;
   is_disqualified?: boolean;
 }
 
@@ -319,7 +318,6 @@ export interface ReportCouponItem {
   is_winner: boolean;
   expiry: string;
   created_at: string;
-  assigned_at?: string | null;
   location_id?: number | null;
   location_name?: string | null;
   loan_number?: string | null;
@@ -444,8 +442,8 @@ async function hierarchyRequest<T>(endpoint: string, options: RequestInit = {}):
         (res.status === 401
           ? 'Authentication required or session expired'
           : res.status === 403
-          ? 'You do not have permission to view or perform this action'
-          : `Server responded with status ${res.status}`);
+            ? 'You do not have permission to view or perform this action'
+            : `Server responded with status ${res.status}`);
       return {
         success: false,
         message,
@@ -1586,7 +1584,6 @@ export interface CustomerCouponAssignmentItem {
   coupon_number: string;
   loan_number: string | null;
   coupon_amount: number;
-  assigned_at: string | null;
   customer_id: number;
   customer_name: string;
   customer_mobile: string;

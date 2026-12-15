@@ -35,7 +35,7 @@ import PrizeVideoBackdrop from '../../components/draw/PrizeVideoBackdrop';
 import PrizeVideoReveal from '../../components/draw/PrizeVideoReveal';
 import ThankYouScreen from '../../components/draw/ThankYouScreen';
 import { operatorShowsThankYou, isThankYouPreview } from '../../utils/thankYou';
-import { firstVideoWinner, prizeVideoFor, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../../utils/prizeVideos';
+import { firstVideoWinner, prizeVideoFor, isTharVideoSrc, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../../utils/prizeVideos';
 import { sortByPrizeDisplay, sortWinnersForDisplay } from '../../utils/prizeDisplayOrder';
 import { levelLabel, levelPluralLabel } from '../../utils/levelLabels';
 import { isJwtExpired } from '../../utils/authSession';
@@ -507,6 +507,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   // Audio & Fullscreen
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [audioBlocked, setAudioBlocked] = useState<boolean>(false);
+  const [videoAudioUnlockKey, setVideoAudioUnlockKey] = useState<number>(0);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const tickAudioRef = useRef<HTMLAudioElement | null>(null);
   const winAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -645,6 +646,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const unlockAudio = (unmute = false) => {
     setAudioBlocked(false);
     if (unmute) setIsMuted(false);
+    setVideoAudioUnlockKey((k) => k + 1);
     primeAudio(winAudioRef.current);
     const tick = tickAudioRef.current;
     if (tick) {
@@ -660,7 +662,10 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   /** The existing sound icon: unlocks (and unmutes) while audio is blocked, else toggles mute. */
   const handleSoundIcon = () => {
     if (audioBlocked) unlockAudio(true);
-    else setIsMuted(!isMuted);
+    else {
+      if (isMuted) setVideoAudioUnlockKey((k) => k + 1);
+      setIsMuted(!isMuted);
+    }
   };
 
   /** Winner-reveal cheer: once per batch, respecting the mute button. */
@@ -1906,6 +1911,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       !previewThankYou &&
       stage === 'WINNERS_SCREEN' &&
       Boolean(activeBatch?.isCompleted) &&
+      winnersList.length > 0 &&
       !revealMode &&
       !showLocationPopup,
     contentKey: winnersAutoScrollContentKey,
@@ -2100,6 +2106,10 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       <PrizeVideoBackdrop
         src={prizeVideoSrc}
         active={prizeVideoActive}
+        muted={isMuted || !isTharVideoSrc(prizeVideoSrc)}
+        audioUnlockKey={videoAudioUnlockKey}
+        onAudioBlocked={() => setAudioBlocked(true)}
+        onAudioUnlocked={() => setAudioBlocked(false)}
         className="absolute inset-0 -z-10"
         dim={0.4}
         variant={revealMode ? 'hero' : 'dim'}
@@ -2256,7 +2266,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
             <div
               ref={winnersScrollRef}
               data-testid="winners-scroll-container"
-              className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 sm:px-8 lg:px-12 py-5"
+              className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden px-4 sm:px-8 lg:px-12 pt-5 pb-8 sm:pb-10"
             >
               <div className={winnerGridClass}>
                 {winnersList.map((w: any, idx: number) => (
@@ -2799,8 +2809,11 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                           )}
                           {popupPrizesPreview.length > 0 && (
                             <div className="space-y-3 pt-4 border-t dl-divider" data-testid="gifts-panel">
-                              <div className="flex flex-wrap gap-2">
-                                {sortByPrizeDisplay(popupPrizesPreview, (p: any) => ({ name: p.name, id: p.prize_id ?? p.id })).slice(0, 8).map((p: any, i: number) => {
+                              <div
+                                data-testid="gifts-list-scroll"
+                                className="dl-gifts-scroll flex flex-wrap content-start gap-2 max-h-[clamp(112px,18vh,180px)] sm:max-h-[clamp(140px,22vh,205px)] pr-1.5"
+                              >
+                                {sortByPrizeDisplay(popupPrizesPreview, (p: any) => ({ name: p.name, id: p.prize_id ?? p.id })).map((p: any, i: number) => {
                                   const rem = Number(p.remaining_quantity ?? p.available_quantity ?? 0);
                                   const needQty = Number(p.quantity || 1);
                                   const isShort = !selectedIsResume && (Boolean(p.missing_allocation) || rem < needQty);
@@ -2829,11 +2842,6 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
                                     </span>
                                   );
                                 })}
-                                {popupPrizesPreview.length > 8 && (
-                                  <span className="px-2 py-1 font-semibold" style={{ fontSize: 'var(--dl-fs-xs)', color: 'var(--dl-text-lo)' }}>
-                                    +{popupPrizesPreview.length - 8} more prizes
-                                  </span>
-                                )}
                               </div>
                               {newDrawAllocationError && (
                                 <div className="p-3 flex items-start gap-2.5" style={{ fontSize: 'var(--dl-fs-xs)', borderRadius: 'var(--dl-radius-md)', background: 'var(--dl-danger-soft)', border: '1px solid rgba(243,145,145,0.45)', color: 'var(--dl-danger)' }}>

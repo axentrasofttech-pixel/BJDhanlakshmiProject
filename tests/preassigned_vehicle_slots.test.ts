@@ -108,7 +108,12 @@ async function run() {
     );
 
     const slotsInitial = await listPreassignedSlots(pool);
-    assert(slotsInitial.length === 5, '5 preassigned vehicle slots seeded (3 Alto, 2 Thar)');
+    assert(
+      slotsInitial.length === 6 &&
+        slotsInitial.filter((s) => s.prize_key === 'ALTO').length === 4 &&
+        slotsInitial.filter((s) => s.prize_key === 'THAR').length === 2,
+      '6 preassigned vehicle slots seeded (4 Alto, 2 Thar)'
+    );
 
     for (let i = 0; i < SUPPLIED_CODES.length; i++) {
       const slot = slotsInitial[i];
@@ -489,6 +494,235 @@ async function run() {
     );
     const revertedProof = await verifyDrawBatchProof(pool, rsmStart.batch_id);
     assert(revertedProof.verified && revertedProof.winner_source_table === 'winners_reverted', 'Historical proof verification stays green after revert');
+
+    // -----------------------------------------------------------------------
+    // PART 7: Alto Slot 4 + Completed Random RSM Draw Replacement Confirmation
+    // -----------------------------------------------------------------------
+    console.log('\n--- 7. Alto Slot 4 & Completed-RSM Draw Replacement Workflow ---');
+    const altoSlot4 = slotsInitial.find((s) => s.prize_key === 'ALTO' && s.slot_number === 4)!;
+    assert(
+      Boolean(altoSlot4) && altoSlot4.prize_id === 44 && altoSlot4.draw_level === 'RSM' && altoSlot4.sub_draw === 'MAIN',
+      'Alto Slot 4 row present with prize_id=44, draw_level=RSM, sub_draw=MAIN'
+    );
+
+    // Clear altoSlot2 (currently RESERVED under rsm2) so rsm2 can run a random Alto draw
+    await clearPreassignedSlot(pool, { slotId: altoSlot2.id, adminId: 1, reason: 'Prepare unreserved RSM2 for random draw test' });
+
+    // Create dedicated 3rd RSM scope (rsm3) to verify dedicated Alto Slot 4 assignment & award
+    const rsm3 = await insertHu('RSM', zsmId, `/${zsmId}/`, `PARSM3_${tag}`);
+    const asm3 = await insertHu('ASM', rsm3.id, rsm3.path, `PAASM3_${tag}`);
+    const bsm3 = await insertHu('BSM', asm3.id, asm3.path, `PABSM3_${tag}`);
+    const [loc3Res]: any = await pool.query(
+      `INSERT INTO locations (zsm_id, location_name, base_name, status, display_order) VALUES (?, ?, ?, 'active', 3)`,
+      [zsmId, `PALoc3_${tag}`, `PALoc3_${tag}`]
+    );
+    const loc3Id = Number(loc3Res.insertId);
+    created.locIds.push(loc3Id);
+    await pool.query(`INSERT INTO bsm_locations (bsm_id, location_id) VALUES (?, ?)`, [bsm3.id, loc3Id]);
+    const ret3 = await mkRetailer(bsm3.id, loc3Id, 3);
+    const LOAN_ALTO4 = `PA${d6}008`;
+    const LOAN_ALTO4_FILLER = `PA${d6}009`;
+    const custAlto4 = await mkCustomerAndCoupons(`PA Alto4 Customer ${tag}`, `910${d6}7`.slice(0, 10), LOAN_ALTO4, [
+      { loan: LOAN_ALTO4, retailerId: ret3.retailerId, invoiceId: ret3.invoiceId, count: 2 },
+    ]);
+    await mkCustomerAndCoupons(`PA Alto4 Filler ${tag}`, `910${d6}8`.slice(0, 10), LOAN_ALTO4_FILLER, [
+      { loan: LOAN_ALTO4_FILLER, retailerId: ret3.retailerId, invoiceId: ret3.invoiceId, count: 2 },
+    ]);
+
+    // Reserve Alto Slot 4 -> auto-detects rsm3 without manual RSM input
+    const saveAlto4 = await assignPreassignedSlot(pool, {
+      slotId: altoSlot4.id,
+      loanNumber: LOAN_ALTO4,
+      adminId: 1,
+      notes: 'Reserve Alto Slot 4',
+    });
+    assert(
+      saveAlto4.validation.eligible &&
+        saveAlto4.slot?.status === 'RESERVED' &&
+        Number(saveAlto4.slot?.rsm_id) === rsm3.id &&
+        Number(saveAlto4.slot?.target_scope_id) === rsm3.id,
+      'Alto Slot 4 reserves loan and auto-resolves RSM scope without manual RSM selection'
+    );
+
+    // Slot 4 customer must be excluded from normal BSM pool & AWARDED cleanly in RSM3
+    const bsm3Pool = await loadScopeLoanPool(pool, 'BSM', loc3Id, zsmId);
+    assert(
+      bsm3Pool.entries.every((e) => Number(e.customer_id) !== custAlto4),
+      'Reserved Alto Slot 4 customer excluded from normal BSM pool'
+    );
+    const rsm3Res = await executeCompleteDrawBatch(pool, {
+      drawLevel: 'RSM',
+      zsmId,
+      scopeId: rsm3.id,
+      adminUserId: 1,
+    });
+    created.batchIds.push(rsm3Res.batch_id);
+    const [[dbAlto4Winner]]: any = await pool.query(
+      `SELECT preassigned_slot_id, is_preassigned FROM winners WHERE batch_id = ? LIMIT 1`,
+      [rsm3Res.batch_id]
+    );
+    assert(
+      Number(rsm3Res.winners[0]?.customer_id) === custAlto4 &&
+        Number(dbAlto4Winner?.is_preassigned) === 1 &&
+        Number(dbAlto4Winner?.preassigned_slot_id) === altoSlot4.id &&
+        (await listPreassignedSlots(pool)).find((s) => s.id === altoSlot4.id)?.status === 'AWARDED',
+      'Alto Slot 4 deterministically wins RSM3 draw, writes is_preassigned=1, and becomes AWARDED'
+    );
+
+    // Hard-block checks: cannot reassign onto rsm1 (Alto Slot 1 RESERVED) or zsmThar (completed preassigned Thar)
+    const blockExistingPreassignedRsm = await validateLoanForPreassignedSlot(pool, altoSlot2.id, LOAN_ALTO_ALT);
+    assert(
+      !blockExistingPreassignedRsm.eligible && blockExistingPreassignedRsm.code === 'DUPLICATE_SCOPE_IN_OTHER_SLOT',
+      'Other preassigned slot RSM (Alto Slot 1) is hard-blocked, never offered for completed-draw replacement'
+    );
+
+    // Now simulate completed RANDOM RSM draw on rsm2, then replace it via confirmation into altoSlot2
+    const LOAN_RSM2_C1 = `PA${d6}010`;
+    const LOAN_RSM2_C2 = `PA${d6}011`;
+    await mkCustomerAndCoupons(`PA RSM2 Cand1 ${tag}`, `910${d6}9`.slice(0, 10), LOAN_RSM2_C1, [
+      { loan: LOAN_RSM2_C1, retailerId: ret2.retailerId, invoiceId: ret2.invoiceId, count: 1 },
+    ]);
+    await mkCustomerAndCoupons(`PA RSM2 Cand2 ${tag}`, `911${d6}1`.slice(0, 10), LOAN_RSM2_C2, [
+      { loan: LOAN_RSM2_C2, retailerId: ret2.retailerId, invoiceId: ret2.invoiceId, count: 1 },
+    ]);
+
+    const rsm2Random = await executeCompleteDrawBatch(pool, {
+      drawLevel: 'RSM',
+      zsmId,
+      scopeId: rsm2.id,
+      adminUserId: 1,
+    });
+    created.batchIds.push(rsm2Random.batch_id);
+    const oldRandomLoan = String(rsm2Random.winners[0]?.loan_number || '');
+    const [[oldRandomRow]]: any = await pool.query(
+      `SELECT is_preassigned FROM winners WHERE batch_id = ? LIMIT 1`,
+      [rsm2Random.batch_id]
+    );
+    assert(
+      Number(oldRandomRow?.is_preassigned || 0) === 0 && Boolean(oldRandomLoan),
+      `RSM2 completed random Alto draw (${rsm2Random.batch_id}, winner=${oldRandomLoan})`
+    );
+
+    // Pick a loan under rsm2 that did NOT win rsm2Random
+    const replacementLoan = [LOAN_ALTO2, LOAN_RSM2_C1, LOAN_RSM2_C2].find((ln) => ln !== oldRandomLoan)!;
+    const [[invBeforeReplace]]: any = await pool.query(
+      `SELECT drawn_quantity FROM zsm_prize_inventory WHERE zsm_id = ? AND prize_id = 44`,
+      [zsmId]
+    );
+    const [[prizeBeforeReplace]]: any = await pool.query(`SELECT drawn_quantity FROM prizes WHERE id = 44`);
+
+    // Step A: validate -> must return SCOPE_DRAW_COMPLETED_CONFIRM_REPLACEMENT with replacement_required details
+    const valReplace = await validateLoanForPreassignedSlot(pool, altoSlot2.id, replacementLoan);
+    assert(
+      !valReplace.eligible &&
+        valReplace.code === 'SCOPE_DRAW_COMPLETED_CONFIRM_REPLACEMENT' &&
+        valReplace.resolved?.loan_number === replacementLoan &&
+        valReplace.replacement_required?.batch_id === rsm2Random.batch_id &&
+        valReplace.replacement_required?.old_winner?.loan_number === oldRandomLoan,
+      'Completed random RSM draw returns explicit confirmation-required metadata without mutating DB'
+    );
+
+    // Step B: assign WITHOUT confirmation -> must refuse and leave rsm2Random COMPLETED
+    const unconfirmedAssign = await assignPreassignedSlot(pool, {
+      slotId: altoSlot2.id,
+      loanNumber: replacementLoan,
+      adminId: 1,
+    });
+    const [[batchStillCompleted]]: any = await pool.query(
+      `SELECT status FROM draw_batches WHERE batch_id = ?`,
+      [rsm2Random.batch_id]
+    );
+    assert(
+      !unconfirmedAssign.validation.eligible &&
+        unconfirmedAssign.revertedBatch === null &&
+        batchStillCompleted?.status === 'COMPLETED' &&
+        unconfirmedAssign.slot?.status === 'UNASSIGNED',
+      'Saving without explicit confirmation never reverts completed batch or reserves slot'
+    );
+
+    // Step C: assign WITH wrong expectedCompletedBatchId -> must refuse cleanly
+    const mismatchAssign = await assignPreassignedSlot(pool, {
+      slotId: altoSlot2.id,
+      loanNumber: replacementLoan,
+      adminId: 1,
+      confirmReplaceCompletedDraw: true,
+      expectedCompletedBatchId: 'BATCH_WRONG_ID',
+    });
+    assert(
+      !mismatchAssign.validation.eligible &&
+        mismatchAssign.validation.code === 'REPLACEMENT_BATCH_MISMATCH' &&
+        mismatchAssign.revertedBatch === null,
+      'Mismatched expectedCompletedBatchId rejected safely'
+    );
+
+    // Step D: assign WITH explicit confirmation + matching batch ID -> atomic single-batch revert + slot reservation
+    const confirmedReplace = await assignPreassignedSlot(pool, {
+      slotId: altoSlot2.id,
+      loanNumber: replacementLoan,
+      adminId: 1,
+      adminName: 'TestSuperAdmin',
+      adminIp: '127.0.0.1',
+      notes: 'Explicit replacement confirmation test',
+      confirmReplaceCompletedDraw: true,
+      expectedCompletedBatchId: rsm2Random.batch_id,
+    });
+    const [[batchAfterReplace]]: any = await pool.query(
+      `SELECT status FROM draw_batches WHERE batch_id = ?`,
+      [rsm2Random.batch_id]
+    );
+    const [[oldInReverted]]: any = await pool.query(
+      `SELECT loan_number, is_preassigned FROM winners_reverted WHERE batch_id = ? LIMIT 1`,
+      [rsm2Random.batch_id]
+    );
+    const [[oldInWinners]]: any = await pool.query(
+      `SELECT COUNT(*) AS cnt FROM winners WHERE batch_id = ?`,
+      [rsm2Random.batch_id]
+    );
+    const [[invAfterRevert]]: any = await pool.query(
+      `SELECT drawn_quantity FROM zsm_prize_inventory WHERE zsm_id = ? AND prize_id = 44`,
+      [zsmId]
+    );
+    const [[prizeAfterRevert]]: any = await pool.query(`SELECT drawn_quantity FROM prizes WHERE id = 44`);
+    const slot2Audits = await getSlotAudits(pool, altoSlot2.id, 5);
+    assert(
+      confirmedReplace.validation.eligible &&
+        confirmedReplace.revertedBatch?.batch_id === rsm2Random.batch_id &&
+        confirmedReplace.slot?.status === 'RESERVED' &&
+        confirmedReplace.slot?.loan_number === replacementLoan &&
+        batchAfterReplace?.status === 'REVERTED' &&
+        oldInReverted?.loan_number === oldRandomLoan &&
+        Number(oldInReverted?.is_preassigned || 0) === 0 &&
+        Number(oldInWinners?.cnt || 0) === 0 &&
+        Number(invAfterRevert?.drawn_quantity) === Number(invBeforeReplace?.drawn_quantity) - 1 &&
+        Number(prizeAfterRevert?.drawn_quantity) === Number(prizeBeforeReplace?.drawn_quantity) - 1 &&
+        slot2Audits.some((a) => a.batch_id === rsm2Random.batch_id),
+      'Confirmed replacement atomically reverts single random batch, restores Alto stock (-1), archives winners_reverted, and reserves slot'
+    );
+
+    // Step E: Re-run RSM2 draw -> deterministically awards replacementLoan & keeps Alto stock exact (net 0 increase over random draw)
+    const rsm2Reaward = await executeCompleteDrawBatch(pool, {
+      drawLevel: 'RSM',
+      zsmId,
+      scopeId: rsm2.id,
+      adminUserId: 1,
+    });
+    created.batchIds.push(rsm2Reaward.batch_id);
+    const [[invAfterReaward]]: any = await pool.query(
+      `SELECT drawn_quantity FROM zsm_prize_inventory WHERE zsm_id = ? AND prize_id = 44`,
+      [zsmId]
+    );
+    const [[prizeAfterReaward]]: any = await pool.query(`SELECT drawn_quantity FROM prizes WHERE id = 44`);
+    const postReplaceSlots = await listPreassignedSlots(pool);
+    assert(
+      rsm2Reaward.winners[0]?.loan_number === replacementLoan &&
+        postReplaceSlots.find((s) => s.id === altoSlot2.id)?.status === 'AWARDED' &&
+        postReplaceSlots.find((s) => s.id === altoSlot4.id)?.status === 'AWARDED' &&
+        postReplaceSlots.find((s) => s.id === altoSlot1.id)?.status === 'RESERVED' &&
+        postReplaceSlots.find((s) => s.id === tharSlot1.id)?.status === 'AWARDED' &&
+        Number(invAfterReaward?.drawn_quantity) === Number(invBeforeReplace?.drawn_quantity) &&
+        Number(prizeAfterReaward?.drawn_quantity) === Number(prizeBeforeReplace?.drawn_quantity),
+      'Re-drawn RSM2 awards preassigned customer cleanly with net-zero Alto inventory change and preserves Slots 1, 4 & Thar 1'
+    );
   } finally {
     setDiamondCampaignZsmIdsForTests(null);
     console.log('\n--- Cleaning up fixture rows and restoring preassigned slots ---');

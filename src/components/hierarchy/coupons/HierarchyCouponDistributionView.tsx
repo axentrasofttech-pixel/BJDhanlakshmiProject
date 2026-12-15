@@ -618,14 +618,14 @@ export const HierarchyCouponDistributionView: React.FC = () => {
       const dateLabel = getDateFilterLabel(appliedDateFilter, appliedCustomDate, appliedFromDate, appliedToDate);
 
       // Title & metadata
-      worksheet.mergeCells('A1:G1');
+      worksheet.mergeCells('A1:F1');
       worksheet.getCell('A1').value = `DhanLakshmi - Customer Coupon Assignments (${customerRetailerInfo?.shop_name || 'Retailer'})`;
       worksheet.getCell('A1').font = { size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
       worksheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B1F3A' } };
       worksheet.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
       worksheet.getRow(1).height = 28;
 
-      worksheet.mergeCells('A2:G2');
+      worksheet.mergeCells('A2:F2');
       worksheet.getCell('A2').value = `Shop: ${customerRetailerInfo?.shop_name || '—'} | Owner: ${customerRetailerInfo?.owner_name || '—'} | Territory: ${customerRetailerInfo?.location_name || '—'} | Date Filter: ${dateLabel} | Total Assignments: ${customers.length}`;
       worksheet.getCell('A2').font = { size: 10, italic: true, color: { argb: 'FF475569' } };
       worksheet.getCell('A2').alignment = { vertical: 'middle', horizontal: 'center' };
@@ -638,7 +638,6 @@ export const HierarchyCouponDistributionView: React.FC = () => {
         'Coupon Number',
         'Loan Number',
         'Coupon Amount',
-        'Assigned Date (IST)',
         'Territory'
       ];
       worksheet.getRow(3).font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -652,7 +651,6 @@ export const HierarchyCouponDistributionView: React.FC = () => {
           c.coupon_number,
           c.loan_number || '—',
           c.coupon_amount ? Number(c.coupon_amount) : 0,
-          formatDateTime(c.assigned_at),
           c.territory_name || customerRetailerInfo?.location_name || '—'
         ]);
       });
@@ -664,7 +662,6 @@ export const HierarchyCouponDistributionView: React.FC = () => {
         '—',
         '—',
         Number(level3Summary.total_coupon_value) || 0,
-        '—',
         '—'
       ]);
       totalRow.font = { bold: true };
@@ -676,7 +673,6 @@ export const HierarchyCouponDistributionView: React.FC = () => {
         { width: 22 },
         { width: 22 },
         { width: 18 },
-        { width: 24 },
         { width: 22 }
       ];
 
@@ -738,21 +734,6 @@ export const HierarchyCouponDistributionView: React.FC = () => {
     const start = (customerPage - 1) * customerPageSize;
     return customers.slice(start, start + customerPageSize);
   }, [customers, customerPage]);
-
-  // Helper date formatter
-  const formatDateTime = (dateStr: string | null) => {
-    if (!dateStr) return '—';
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return '—';
-    return d.toLocaleString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
-    });
-  };
 
   return (
     <div className="space-y-4 font-sans text-slate-800 animate-in fade-in duration-200">
@@ -1760,14 +1741,13 @@ export const HierarchyCouponDistributionView: React.FC = () => {
                         <th className="py-3 px-4">Coupon Number</th>
                         <th className="py-3 px-4">Loan Number</th>
                         <th className="py-3 px-4 text-right">Coupon Amount</th>
-                        <th className="py-3 px-4">Assigned Date</th>
                         <th className="py-3 px-4">Territory</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {loadingCustomers ? (
                         <tr>
-                          <td colSpan={7} className="py-12 text-center text-slate-400">
+                          <td colSpan={6} className="py-12 text-center text-slate-400">
                             <div className="inline-flex items-center gap-2 font-medium">
                               <RotateCw className="w-4 h-4 animate-spin text-[#1557B0]" />
                               <span>Loading customer coupon assignments...</span>
@@ -1776,7 +1756,7 @@ export const HierarchyCouponDistributionView: React.FC = () => {
                         </tr>
                       ) : customers.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-12 text-center text-slate-400 font-medium">
+                          <td colSpan={6} className="py-12 text-center text-slate-400 font-medium">
                             {appliedDateFilter !== 'all'
                               ? `No customer coupons assigned from this retailer on ${getDateFilterLabel(appliedDateFilter, appliedCustomDate, appliedFromDate, appliedToDate)}.`
                               : 'No customer coupons assigned from this retailer.'}
@@ -1842,13 +1822,6 @@ export const HierarchyCouponDistributionView: React.FC = () => {
 
                               <td className="py-3.5 px-4 text-right font-black text-slate-900">
                                 ₹{Number(c.coupon_amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                              </td>
-
-                              <td className="py-3.5 px-4 text-slate-600 font-medium whitespace-nowrap">
-                                <div className="flex items-center gap-1.5">
-                                  <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
-                                  <span>{formatDateTime(c.assigned_at)}</span>
-                                </div>
                               </td>
 
                               <td className="py-3.5 px-4">

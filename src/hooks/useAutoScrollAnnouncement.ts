@@ -15,12 +15,14 @@ export interface AutoScrollOptions {
   holdDurationMs?: number;
   minDownDurationMs?: number;
   pxPerSec?: number;
+  /** When true, holds at the bottom and returns to top; defaults to false (stops cleanly at the last card). */
+  returnToTop?: boolean;
 }
 
-const DEFAULT_START_DELAY_MS = 1200;
-const DEFAULT_HOLD_DURATION_MS = 2000;
-const DEFAULT_MIN_DOWN_MS = 6000;
-const DEFAULT_PX_PER_SEC = 135;
+const DEFAULT_START_DELAY_MS = 350;
+const DEFAULT_HOLD_DURATION_MS = 0;
+const DEFAULT_MIN_DOWN_MS = 600;
+const DEFAULT_PX_PER_SEC = 750;
 const OVERFLOW_EPSILON_PX = 2;
 
 export function computeAutoScrollTiming(
@@ -29,6 +31,7 @@ export function computeAutoScrollTiming(
     holdDurationMs?: number;
     minDownDurationMs?: number;
     pxPerSec?: number;
+    returnToTop?: boolean;
   }
 ): AutoScrollTiming | null {
   if (!Number.isFinite(scrollableDistance) || scrollableDistance <= OVERFLOW_EPSILON_PX) {
@@ -39,13 +42,18 @@ export function computeAutoScrollTiming(
     opts?.minDownDurationMs !== undefined && opts.minDownDurationMs >= 0
       ? opts.minDownDurationMs
       : DEFAULT_MIN_DOWN_MS;
+  const returnToTop = Boolean(opts?.returnToTop);
   const holdDurationMs =
     opts?.holdDurationMs !== undefined && opts.holdDurationMs >= 0
       ? opts.holdDurationMs
-      : DEFAULT_HOLD_DURATION_MS;
+      : returnToTop
+        ? 2000
+        : DEFAULT_HOLD_DURATION_MS;
 
   const downDurationMs = Math.max(minDownDurationMs, Math.round((scrollableDistance / pxPerSec) * 1000));
-  const returnDurationMs = Math.min(3000, Math.max(1200, Math.round(downDurationMs * 0.25)));
+  const returnDurationMs = returnToTop
+    ? Math.min(3000, Math.max(1200, Math.round(downDurationMs * 0.25)))
+    : 0;
 
   return {
     maxScroll: scrollableDistance,
@@ -56,13 +64,13 @@ export function computeAutoScrollTiming(
 }
 
 /**
- * Smooth trapezoidal-velocity curve: gentle ramp up (10%), steady reading cruise (80%), gentle settle down (10%).
+ * Smooth trapezoidal-velocity curve: crisp acceleration (8%), fast steady cruise (84%), smooth settle at final card (8%).
  */
 export function easeAutoScrollProgress(rawT: number): number {
   const t = Math.max(0, Math.min(1, rawT));
   if (t <= 0) return 0;
   if (t >= 1) return 1;
-  const r = 0.1;
+  const r = 0.08;
   const v = 1 / (1 - r);
   if (t < r) {
     return 0.5 * v * ((t * t) / r);
@@ -97,9 +105,9 @@ const SCROLL_INTERRUPT_KEYS = new Set([
 ]);
 
 /**
- * Automatically scrolls an overflowing Winners Announced container from top to bottom once per
- * announcement, holds briefly at the bottom, and smoothly returns to the top. Immediately stops
- * on any manual user interaction or button click and respects `prefers-reduced-motion`.
+ * Automatically scrolls an overflowing Winners Declared container from top to the final winner card
+ * at high speed and stops cleanly at the bottom (unless `returnToTop` is true). Immediately stops on
+ * manual user interaction or button click and respects `prefers-reduced-motion`.
  */
 export function useAutoScrollAnnouncement(
   containerRef: RefObject<HTMLElement | null>,
@@ -109,9 +117,10 @@ export function useAutoScrollAnnouncement(
     enabled,
     contentKey,
     startDelayMs = DEFAULT_START_DELAY_MS,
-    holdDurationMs = DEFAULT_HOLD_DURATION_MS,
+    holdDurationMs,
     minDownDurationMs = DEFAULT_MIN_DOWN_MS,
     pxPerSec = DEFAULT_PX_PER_SEC,
+    returnToTop = false,
   } = options;
 
   useEffect(() => {
@@ -129,11 +138,14 @@ export function useAutoScrollAnnouncement(
     let startedCycle = false;
     let completedCycle = false;
     let delayTimerId: number | null = null;
+    let settleRafId: number | null = null;
     let rafId: number | null = null;
     let resizeObserver: ResizeObserver | null = null;
     let lastProgrammaticTop = el.scrollTop;
+    let lastProgrammaticTarget = el.scrollTop;
 
     const applyScrollTop = (nextTop: number) => {
+      lastProgrammaticTarget = nextTop;
       el.scrollTop = nextTop;
       lastProgrammaticTop = el.scrollTop;
     };
@@ -147,6 +159,10 @@ export function useAutoScrollAnnouncement(
       if (delayTimerId !== null) {
         window.clearTimeout(delayTimerId);
         delayTimerId = null;
+      }
+      if (settleRafId !== null) {
+        window.cancelAnimationFrame(settleRafId);
+        settleRafId = null;
       }
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
@@ -186,8 +202,12 @@ export function useAutoScrollAnnouncement(
 
     function onElementScroll() {
       if (cancelled) return;
-      // Ignore scroll events triggered by our own rAF scrollTop writes (allowing rounding tolerance).
-      if (Math.abs(el.scrollTop - lastProgrammaticTop) > 3) {
+      // Ignore scroll events triggered by our own rAF scrollTop writes (allowing sub-pixel / DPR rounding tolerance).
+      const diff = Math.min(
+        Math.abs(el.scrollTop - lastProgrammaticTop),
+        Math.abs(el.scrollTop - lastProgrammaticTarget)
+      );
+      if (diff > 12) {
         stopAll();
       }
     }
@@ -215,7 +235,7 @@ export function useAutoScrollAnnouncement(
     let phaseStartTime = 0;
     let baseMaxScroll = 0;
     let activeDownMs = 0;
-    let activeHoldMs = holdDurationMs;
+    let activeHoldMs = holdDurationMs ?? DEFAULT_HOLD_DURATION_MS;
     let activeReturnMs = 0;
     let returnStartTop = 0;
 
@@ -233,11 +253,12 @@ export function useAutoScrollAnnouncement(
         }
 
         // Recalculate timing cleanly if content/viewport size shifted notably during scroll
-        if (Math.abs(liveMaxScroll - baseMaxScroll) > 32) {
+        if (Math.abs(liveMaxScroll - baseMaxScroll) > 16) {
           const updated = computeAutoScrollTiming(liveMaxScroll, {
             holdDurationMs,
             minDownDurationMs,
             pxPerSec,
+            returnToTop,
           });
           if (!updated) {
             stopAll();
@@ -258,6 +279,11 @@ export function useAutoScrollAnnouncement(
 
         if (progress >= 1) {
           applyScrollTop(liveMaxScroll);
+          if (!returnToTop) {
+            completedCycle = true;
+            stopAll();
+            return;
+          }
           phase = 'hold';
           phaseStartTime = now;
         }
@@ -293,12 +319,13 @@ export function useAutoScrollAnnouncement(
     };
 
     const tryStartCycle = () => {
-      if (cancelled || startedCycle || completedCycle) return;
+      if (cancelled || startedCycle || completedCycle || delayTimerId !== null) return;
       const distance = getScrollableDistance();
       const timing = computeAutoScrollTiming(distance, {
         holdDurationMs,
         minDownDurationMs,
         pxPerSec,
+        returnToTop,
       });
       if (!timing) return;
 
@@ -313,7 +340,7 @@ export function useAutoScrollAnnouncement(
     };
 
     function onViewportResize() {
-      if (!cancelled && !startedCycle && !completedCycle && delayTimerId === null) {
+      if (!cancelled && !startedCycle && !completedCycle && delayTimerId === null && settleRafId === null) {
         tryStartCycle();
       }
     }
@@ -333,7 +360,7 @@ export function useAutoScrollAnnouncement(
 
     if (typeof ResizeObserver === 'function') {
       resizeObserver = new ResizeObserver(() => {
-        if (!cancelled && !startedCycle && !completedCycle && delayTimerId === null) {
+        if (!cancelled && !startedCycle && !completedCycle && delayTimerId === null && settleRafId === null) {
           tryStartCycle();
         }
       });
@@ -345,7 +372,13 @@ export function useAutoScrollAnnouncement(
 
     delayTimerId = window.setTimeout(() => {
       delayTimerId = null;
-      tryStartCycle();
+      // Wait for post-paint layout before measuring card heights and launching rAF scroll.
+      settleRafId = window.requestAnimationFrame(() => {
+        settleRafId = window.requestAnimationFrame(() => {
+          settleRafId = null;
+          tryStartCycle();
+        });
+      });
     }, Math.max(0, startDelayMs));
 
     return () => {
@@ -353,5 +386,5 @@ export function useAutoScrollAnnouncement(
       cancelTimersAndRaf();
       cleanupListeners();
     };
-  }, [enabled, contentKey, startDelayMs, holdDurationMs, minDownDurationMs, pxPerSec, containerRef]);
+  }, [enabled, contentKey, startDelayMs, holdDurationMs, minDownDurationMs, pxPerSec, returnToTop, containerRef]);
 }

@@ -143,12 +143,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       path: '/admin/draws',
       icon: Award,
     },
-    // Hidden from sidebar navigation; direct routes (/admin/preassigned-prizes, /admin/draw-revert) remain active:
-    // {
-    //   name: 'Preassigned Vehicles',
-    //   path: '/admin/preassigned-prizes',
-    //   icon: Award,
-    // },
+    // Hidden from sidebar navigation; direct route (/admin/draw-revert) remains active:
     // {
     //   name: 'Draw Revert / Reset',
     //   path: '/admin/draw-revert',
