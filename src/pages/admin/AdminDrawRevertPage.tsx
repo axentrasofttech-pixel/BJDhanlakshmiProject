@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { levelLabel } from '../../utils/levelLabels';
-import { PreassignedVehicleAssignmentsSection } from '../../components/admin/PreassignedVehicleAssignmentsSection';
 
 /**
  * Draw Revert page: one button per level ("Revert ALL <level> draws"). Each button reverts only its own
@@ -45,7 +44,6 @@ export function AdminDrawRevertPage() {
   const [executing, setExecuting] = useState(false);
   const [actionError, setActionError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [preassignedRefreshSignal, setPreassignedRefreshSignal] = useState(0);
 
   const authHeaders = useCallback((): Record<string, string> => {
     const token = getAdminToken();
@@ -114,7 +112,6 @@ export function AdminDrawRevertPage() {
       );
       setConfirmLevel(null);
       await loadCounts();
-      setPreassignedRefreshSignal((s) => s + 1);
     } catch (err: any) {
       setActionError(err?.message || 'The revert failed. Nothing was reverted.');
     } finally {
@@ -139,10 +136,7 @@ export function AdminDrawRevertPage() {
         </div>
         <button
           type="button"
-          onClick={() => {
-            loadCounts();
-            setPreassignedRefreshSignal((s) => s + 1);
-          }}
+          onClick={loadCounts}
           disabled={loading}
           className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 cursor-pointer disabled:opacity-60"
         >
@@ -233,16 +227,6 @@ export function AdminDrawRevertPage() {
           );
         })}
       </div>
-
-      {/* Preassigned Vehicle Assignments Section */}
-      {!forbidden && (
-        <PreassignedVehicleAssignmentsSection
-          title="Preassigned Vehicle Assignments"
-          refreshSignal={preassignedRefreshSignal}
-          compactHeader
-          onSlotUpdated={loadCounts}
-        />
-      )}
 
       {/* Confirm popup */}
       {confirmLevel && confirmBtn && (

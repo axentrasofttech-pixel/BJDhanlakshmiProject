@@ -445,7 +445,6 @@ export default function AdminDashboardPage() {
               <Route path="/event-packages" element={<AdminEventPackages />} />
               <Route path="/retailers/*" element={<AdminRetailers />} />
               <Route path="/draws" element={<AdminDrawsDashboard />} />
-              <Route path="/preassigned-prizes" element={<Navigate to="/admin/draw-revert" replace />} />
               <Route path="/draw-revert" element={<AdminDrawRevertPage />} />
               <Route path="/draws/spin/:prizeId" element={legacyDrawEnabled ? <AdminSpinWheel /> : <Navigate to="/admin/draws" replace />} />
               <Route path="/draws/batch/:prizeId" element={legacyDrawEnabled ? <AdminBatchDraw /> : <Navigate to="/admin/draws" replace />} />

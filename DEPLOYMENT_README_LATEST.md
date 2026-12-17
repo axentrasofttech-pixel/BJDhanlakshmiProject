@@ -95,13 +95,8 @@ HAVING COUNT(*) > 1;
 
 ### 2.2 Applying missing migrations (if not already applied)
 
-- If upgrading from a release before **2026-12-09** (missing `preassigned_prize_slots` / `preassigned_prize_slot_audits` / `winners.preassigned_slot_id`):
-  1. Ensure `20261204_001_zsm_separate_sub_draw.up.sql` (`sub_draw` + THAR breakdown), `20261207_001_winner_sms_log.up.sql`, and `20261208_001_winner_sms_provider_fields.up.sql` are already applied (verify via Step 2.1).
-  2. Apply **once**:
-     ```bash
-     cd /www/wwwroot/dhanlakshmimahaevents
-     mysql -h <DB_HOST> -u <DB_USER> -p <DB_NAME> < migrations/20261209_001_preassigned_vehicle_slots.up.sql
-     ```
+- Ensure `20261204_001_zsm_separate_sub_draw.up.sql` (`sub_draw` + THAR breakdown), `20261207_001_winner_sms_log.up.sql`, and `20261208_001_winner_sms_provider_fields.up.sql` are already applied (verify via Step 2.1).
+- **`20261209_001_preassigned_vehicle_slots` and `20261214_001_add_alto_slot_4` are no longer required.** The pre-assigned winner feature was removed: the application does not read or write `preassigned_prize_slots`, `preassigned_prize_slot_audits`, `winners.preassigned_slot_id` or `winners.is_preassigned`, and every draw is random (`HMAC-SHA256-REJECT-V2-LOAN`). Do not apply them to a database that does not have them. Where they are already applied, the schema is left in place (existing rows stay intact) until a separate DB clean-up decision.
 - If upgrading from an older pre-2026-12-02 database, review `migrations/MIGRATION_ORDER.md` and `release/deploy_migrations.sql` + `release/server_update_FINAL.sql` before applying.
 - **Note on `20261209_001_preassigned_vehicle_slots.up.sql`:** Creates `preassigned_prize_slots` (5 slots: Alto 1–3, Thar 1–2 initialized as `UNASSIGNED`) and `preassigned_prize_slot_audits`, plus additive columns on `winners` and `winners_reverted`. It does **not** touch existing winners, coupons, customers, or `zsm_prize_inventory`.
 
@@ -214,10 +209,10 @@ Verify every critical workflow after PM2 restart:
 2. **Admin UI & Assigned Date Removal:**
    - Log in to `/admin` as Super Admin.
    - Check `/admin/customers`, `/admin/coupon-inventory` (details + distribution), `/admin/reports`, `/admin/hierarchy-tree`, and `/admin/winners`: verify **Assigned Date** / **Coupon Assigned** does not appear in tables, drawers, or Excel/PDF exports while Customer Name, Mobile, Loan Number, Coupon, Prize, Level, Location, Hierarchy, Batch ID, Declared Date, Issue Date, and Registered Date remain intact.
-3. **Draw Revert & Preassigned Vehicles (`/admin/draw-revert`):**
-   - Open `/admin/draw-revert` directly as Super Admin.
-   - Confirm Draw Revert cards + **Preassigned Vehicle Assignments** (Alto Slots 1–3, Thar Slots 1–2) load cleanly.
-   - Confirm unauthenticated or Draw Operator access to `/admin/draw-revert` and `/api/admin/preassigned-prizes/*` is denied (`401` / `403`).
+3. **Draw Revert (`/admin/draw-revert`) — random draw only:**
+   - Open `/admin/draw-revert` directly as Super Admin and confirm the Draw Revert cards load cleanly (there is no vehicle-assignment section any more).
+   - Confirm unauthenticated or Draw Operator access to `/admin/draw-revert` is denied (`401` / `403`).
+   - The former vehicle-slot assignment endpoints no longer exist. Every winner at every level (Alto and Thar included) is selected by `HMAC-SHA256-REJECT-V2-LOAN` from the eligible pool.
 4. **Independent Draw Login, Dual Reels & Thar Rules (`/admin/draws` & `/live-screen`):**
    - Open `/admin/draws` in an incognito window (no Admin login) and in a browser with an active Admin session: confirm the independent **Draw Operator Passcode** prompt appears in both cases.
    - Verify Diamond Thar remains locked until both Diamonds complete all 116 regular MAIN prizes.
