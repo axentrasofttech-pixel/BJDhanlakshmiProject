@@ -16,7 +16,7 @@ import {
   Smartphone, Trophy, Users, X, XCircle,
 } from 'lucide-react';
 import { levelLabel } from '../../utils/levelLabels';
-import { normalizeIndianMobile, renderWinnerSms, smsPartCount, winnerSmsContact } from '../../utils/winnerSms';
+import { checkWinnerSms, normalizeIndianMobile, winnerSmsContact } from '../../utils/winnerSms';
 import {
   AdminWinnerRow, Avatar, LevelPill, PrizeIcon, WinnerDrawer, WinnersPager, hierarchyLine, hierarchyTitle, splitDateTime,
 } from './AdminWinnersTable';
@@ -36,7 +36,7 @@ export interface PrizeGroup {
 type SmsState = 'NOT_SENT' | 'SENDING' | 'SENT' | 'FAILED' | 'SCHEDULED';
 export type PrizeWinnerRow = AdminWinnerRow & { diamond_short?: string; sms_status: SmsState; sms_sent_at: string; sms_error: string; sms_scheduled_for?: string; shop_contact?: string };
 export interface SmsConfig {
-  enabled: boolean; reason: '' | 'SWITCHED_OFF' | 'NOT_CONFIGURED'; missing?: string[]; template: string; template_name?: string; template_id: string;
+  enabled: boolean; reason: '' | 'SWITCHED_OFF' | 'NOT_CONFIGURED'; missing?: string[]; problems?: string[]; template: string; template_name?: string; template_id: string; sender_id?: string;
   content_type?: string; collection_date: string; contact_number: string; rate_per_sec: number; quiet_now?: boolean; resumes_at?: string;
 }
 interface PrizeDetail {
@@ -402,7 +402,7 @@ function PrizeDetailView(props: { prizeId: number; filters: Filters; getToken: (
   }, [job, authFetch, load]);
 
   const cfg = data?.sms_config;
-  const smsOffText = cfg && !cfg.enabled ? (cfg.reason === 'NOT_CONFIGURED' ? t('prizeWise.smsNotConfigured', { keys: (cfg.missing || []).join(', ') }) : t('prizeWise.smsOff')) : '';
+  const smsOffText = cfg && !cfg.enabled ? (cfg.reason === 'NOT_CONFIGURED' ? t('prizeWise.smsNotConfigured', { keys: (cfg.problems || []).join(' ') || (cfg.missing || []).join(', ') }) : t('prizeWise.smsOff')) : '';
   const jobRunning = job?.status === 'RUNNING' || job?.status === 'SCHEDULED';
   const winners = data?.winners || [];
   const totalPages = Math.max(1, Math.ceil(winners.length / pageSize));
@@ -730,19 +730,25 @@ export function SmsModal(props: {
   const alreadySent = props.winners.filter((w) => w.sms_status === 'SENT');
   const targets = one ? [one] : includeSent ? props.winners : props.winners.filter((w) => w.sms_status !== 'SENT');
   const first = targets[0] || one || props.winners[0];
-  const message = first ? renderWinnerSms(first, { collection_date: props.cfg.collection_date, contact_number: props.cfg.contact_number }) : '';
-  const parts = smsPartCount(message);
+  const settings = { collection_date: props.cfg.collection_date, contact_number: props.cfg.contact_number };
+  // same function the server uses to build, check and send: the preview is the exact message
+  const check = first ? checkWinnerSms(first, settings) : null;
+  const message = check?.message || '';
+  const parts = check?.parts || 0;
   const contact = first ? winnerSmsContact(first, props.cfg.contact_number) : { number: '', source: '' as const };
+  const configProblems = props.cfg.problems || [];
   const contactStats = useMemo(() => {
     let fallback = 0;
     let none = 0;
+    let blocked = 0;
     for (const w of targets) {
       const c = winnerSmsContact(w, props.cfg.contact_number);
       if (c.source === 'fallback') fallback++;
       else if (!c.source) none++;
+      if (!checkWinnerSms(w, { collection_date: props.cfg.collection_date, contact_number: props.cfg.contact_number }).sendable) blocked++;
     }
-    return { fallback, none };
-  }, [targets, props.cfg.contact_number]);
+    return { fallback, none, blocked };
+  }, [targets, props.cfg.contact_number, props.cfg.collection_date]);
   const needsResendConfirm = !!one && one.sms_status === 'SENT';
   const canSend = targets.length > 0 && (!needsResendConfirm || confirmResend) && !busy;
 
@@ -793,7 +799,7 @@ export function SmsModal(props: {
             <h3 id="sms-modal-title" className="text-lg font-bold text-slate-900 break-words">
               {one ? t('prizeWise.modalTitleOne', { name: one.customer_name }) : t('prizeWise.modalTitleAll', { prize: props.prizeName })}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">{t('prizeWise.template', { id: props.cfg.template_id })}{props.cfg.template_name ? ` · ${props.cfg.template_name}` : ''}</p>
+            <p className="text-xs text-slate-500 mt-0.5" data-testid="sms-template-line">{t('prizeWise.template', { id: props.cfg.template_id || '—' })}{props.cfg.template_name ? ` · ${props.cfg.template_name}` : ''} · {t('prizeWise.sender', { id: props.cfg.sender_id || '—' })}</p>
           </div>
           <button type="button" onClick={props.onClose} disabled={busy} aria-label={t('prizeWise.cancel')} className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
@@ -809,6 +815,26 @@ export function SmsModal(props: {
               {t('prizeWise.smsParts', { chars: message.length, count: parts })}
             </div>
           </div>
+
+          {(() => {
+            const items = [
+              ...configProblems.map((m) => ({ blocking: true, message: m })),
+              ...(check?.problems || []).filter((p) => !(configProblems.length && p.code === 'NO_COLLECTION_DATE')),
+            ];
+            return (
+              <div className={`rounded-xl border px-3 py-2 text-xs ${items.some((p) => p.blocking) ? 'bg-red-50 border-red-200 text-red-800' : items.length ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`} data-testid="sms-problems" data-count={items.length}>
+                {items.length ? (
+                  <>
+                    <p className="font-semibold mb-1 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5" /> {t('prizeWise.problemsTitle')}</p>
+                    <ul className="list-disc pl-5 space-y-0.5">
+                      {items.map((p, i) => <li key={i} className={p.blocking ? 'font-semibold' : ''}>{p.message}</li>)}
+                    </ul>
+                  </>
+                ) : t('prizeWise.noProblems')}
+                {!one && contactStats.blocked > 0 && <p className="mt-1 font-semibold" data-testid="sms-blocked-count">{t('prizeWise.smsBlocked', { count: contactStats.blocked })}</p>}
+              </div>
+            );
+          })()}
 
           <div className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" data-testid="sms-contact" data-source={contact.source || 'none'}>
             <div className="flex items-center justify-between gap-3">

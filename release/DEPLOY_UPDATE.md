@@ -25,18 +25,21 @@ It drops, truncates and deletes no data; stock values are only raised.
 DRAW_ENFORCE_LEVEL_ORDER=false
 DRAW_BULK_RESET_ENABLED=false
 
-# Winner SMS (Admin > Winners > Prize-wise), MsgClub template "Dhan-BJ-Win" (Marathi, Unicode).
-# Sending stays OFF until WINNER_NOTIFICATIONS_ENABLED=true, NOTIFICATIONS_DISABLED is not true
-# and WINNER_SMS_COLLECTION_DATE is set. "संपर्क" = the winner's dealer (shop contact_no);
-# WINNER_SMS_CONTACT_NUMBER is only the optional fallback for shops without a valid number.
-WINNER_SMS_COLLECTION_DATE=25/12/2026
+# Winner SMS (Admin > Winners > Prize-wise), MsgClub template "Dhan-BJ-Winners"
+# (DLT 1177179750642076885, sender DLMEVB, Service Implicit, Marathi / Unicode).
+# Sending stays OFF until WINNER_NOTIFICATIONS_ENABLED=true, NOTIFICATIONS_DISABLED is not true,
+# WINNER_SMS_TEMPLATE_ID is the id below and WINNER_PRIZE_COLLECTION_DATE is set.
+# Dealer contact = the winner's dealer (shop contact_no); WINNER_SMS_CONTACT_NUMBER is only the
+# optional fallback for shops without a valid number.
+WINNER_SMS_TEMPLATE_ID=1177179750642076885
+WINNER_PRIZE_COLLECTION_DATE=<text, max 30 characters, e.g. 25 December 2026; empty = sending refused>
 WINNER_SMS_CONTACT_NUMBER=<optional 10-digit fallback>
-MSGCLUB_WINNER_DLT_TEMPLATE_ID=1177179663944744225
-MSGCLUB_WINNER_ROUTE_ID=<promotional route id; leave empty to use MSGCLUB_ROUTE_ID>
+MSGCLUB_WINNER_ROUTE_ID=<MsgClub route for this template; leave empty to use MSGCLUB_ROUTE_ID>
 # WINNER_SMS_RATE_PER_SEC=5
 ```
-WINNER_SMS_TEMPLATE is no longer used (the approved text is built in); WINNER_SMS_DLT_TEMPLATE_ID
-still works but MSGCLUB_WINNER_DLT_TEMPLATE_ID wins. Promotional route: nothing is sent 9 PM - 9 AM
+Remove the old keys if present: WINNER_SMS_COLLECTION_DATE, MSGCLUB_WINNER_DLT_TEMPLATE_ID,
+WINNER_SMS_DLT_TEMPLATE_ID (old template 1177179663944744225; no longer read). Before the bulk send,
+use "Send test SMS" in the SMS dialog to one number and check delivery. Nothing is sent 9 PM - 9 AM
 IST; sends asked for then are scheduled for 9 AM (kept in memory: a restart before 9 AM drops them).
 The SMS uses the existing MSGCLUB_AUTH_KEY / MSGCLUB_SENDER_ID (DLMEVB) / MSGCLUB_ENTITY_ID.
 

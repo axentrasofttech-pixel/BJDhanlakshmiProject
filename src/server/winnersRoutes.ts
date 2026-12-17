@@ -228,15 +228,17 @@ function smsRefusal(res: any, reason: string) {
   return res.status(403).json({
     success: false,
     code: reason === 'NOT_CONFIGURED' ? 'SMS_NOT_CONFIGURED' : 'SMS_DISABLED',
-    message: reason === 'NOT_CONFIGURED' ? `The winner SMS is not configured on this server (set ${winnerSmsConfig().missing.join(', ') || 'the SMS settings'})` : SMS_OFF_MESSAGE,
+    message: reason === 'NOT_CONFIGURED' ? winnerSmsConfig().problems.join(' ') || 'The winner SMS is not configured on this server' : SMS_OFF_MESSAGE,
   });
 }
 
 function sendResultResponse(res: any, r: any) {
   switch (r.outcome) {
     case 'SENT': return res.json({ success: true, status: 'SENT', sent_at: r.sent_at, log_id: r.log_id, message_id: r.message_id || '', parts: r.parts });
-    case 'SCHEDULED': return res.status(202).json({ success: true, status: 'SCHEDULED', scheduled_for: r.scheduled_for, parts: r.parts, message: 'Promotional SMS is not sent between 9 PM and 9 AM: scheduled for 9 AM' });
-    case 'FAILED': return res.status(502).json({ success: false, code: 'SMS_FAILED', status: 'FAILED', message: r.error || 'SMS failed', log_id: r.log_id });
+    case 'SCHEDULED': return res.status(202).json({ success: true, status: 'SCHEDULED', scheduled_for: r.scheduled_for, parts: r.parts, message: 'Winner SMS is not sent between 9 PM and 9 AM: scheduled for 9 AM' });
+    case 'FAILED':
+      if (r.refused) return res.status(422).json({ success: false, code: 'SMS_NOT_SENDABLE', status: 'FAILED', message: r.error, log_id: r.log_id });
+      return res.status(502).json({ success: false, code: 'SMS_FAILED', status: 'FAILED', message: r.error || 'SMS failed', log_id: r.log_id });
     case 'ALREADY_SENT': return res.status(409).json({ success: false, code: 'ALREADY_SENT', status: 'SENT', sent_at: r.sent_at, message: 'This winner has already been sent the SMS' });
     case 'IN_PROGRESS': return res.status(409).json({ success: false, code: 'IN_PROGRESS', status: 'SENDING', message: 'An SMS to this winner is being sent right now' });
     case 'UNAVAILABLE': return res.status(503).json({ success: false, code: 'SMS_LOG_MISSING', message: 'Run the winner SMS migration (winner_sms_log) on this server' });
@@ -261,7 +263,8 @@ export function registerPrizeWiseRoutes(app: any, pool: any) {
       const w = await getAdminWinner(pool, id);
       if (!w) return res.status(404).json({ success: false, message: 'Winner not found' });
       const cfg = winnerSmsConfig();
-      res.json({ success: true, ...winnerSmsMessage(w, cfg), template_id: cfg.template_id, content_type: cfg.content_type, enabled: cfg.enabled, reason: cfg.reason });
+      // nothing is sent here: the message, its length, part count, cut variables and every reason it would be refused
+      res.json({ success: true, ...winnerSmsMessage(w, cfg), sender_id: cfg.sender_id, content_type: cfg.content_type, enabled: cfg.enabled, reason: cfg.reason });
     } catch (err) { fail(res, err, 'preview winner SMS'); }
   });
 

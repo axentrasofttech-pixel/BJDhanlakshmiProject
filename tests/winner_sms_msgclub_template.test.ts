@@ -1,5 +1,5 @@
 /**
- * Winner SMS: MsgClub template "Dhan-BJ-Win" (DLT 1177179663944744225, Marathi, Unicode).
+ * Winner SMS: MsgClub template "Dhan-BJ-Winners" (DLT 1177179750642076885, Service Implicit, Marathi, Unicode).
  *   A. the filled text = the DLT template with the 8 variables in order; cleaning + truncation
  *   B. SMS part count (Unicode 70 / 67)
  *   C. gateway request (axios stubbed: never reaches MsgClub): tmid as text, smsContentType=unicode,
@@ -15,7 +15,8 @@ process.env.MSGCLUB_SENDER_ID = 'DLMEVB';
 process.env.MSGCLUB_ROUTE_ID = '1';
 process.env.MSGCLUB_ENTITY_ID = '';
 process.env.MSGCLUB_TMID = '';
-process.env.WINNER_SMS_COLLECTION_DATE = '25/12/2026';
+process.env.WINNER_PRIZE_COLLECTION_DATE = '25/12/2026';
+process.env.WINNER_SMS_TEMPLATE_ID = '1177179750642076885';
 process.env.WINNER_SMS_CONTACT_NUMBER = '+91 98765-43210';
 process.env.WINNER_SMS_RATE_PER_SEC = '20';
 delete process.env.MSGCLUB_WINNER_DLT_TEMPLATE_ID;
@@ -31,7 +32,7 @@ import {
 } from '../src/utils/winnerSms';
 import { sendTemplateSms, sendCouponSms } from '../src/server/smsService';
 import {
-  drainQueue, quietUntil, scheduledSmsWinners, sendTestSms, sendWinnerSms, setWinnerSmsClock, setWinnerSmsProvider,
+  drainQueue, quietUntil, scheduledSmsWinners, sendTestSms, sendWinnerSms, setWinnerSmsClock, setWinnerSmsEligibility, setWinnerSmsProvider, NOT_ELIGIBLE,
   smsStatusFor, startSmsJob, getSmsJob, winnerSmsConfig, winnerSmsMessage, _resetSmsJobsForTests,
 } from '../src/server/winnerSmsService';
 
@@ -50,7 +51,7 @@ const flags = (enabled: string, disabled: string) => {
 const IST = (y: number, mo: number, d: number, h: number, mi = 0) => Date.UTC(y, mo - 1, d, h, mi) - 330 * 60 * 1000;
 
 const EXPECTED_TEMPLATE =
-  'अभिनंदन {#alp#}! आपण लकी ड्रॉमध्ये कूपन क्रमांक {#alp#} द्वारे {#alp#} हे बक्षीस जिंकले आहे. कर्ज क्रमांक {#alp#}. ग्राहक मोबाईल क्रमांक {#num#}. बक्षीस संकलनाची तारीख {#alp#}. डीलरचे नाव {#alp#}. ₹10,000 पेक्षा जास्त रकमेच्या बक्षिसावर 30% TDS लागू आहे. संपर्क: {#num#}. - Dhanlakshmi Mahaevents';
+  'अभिनंदन {#alp#}! आपण लकी ड्रॉमध्ये कूपन क्रमांक {#alp#} द्वारे {#alp#} हे बक्षीस जिंकले आहे. आपला तपशील खालीलप्रमाणे: * कर्ज क्रमांक: {#alp#} * ग्राहक मोबाईल क्रमांक: {#num#} * बक्षीस संकलनाची तारीख: {#alp#} * डीलरचे नाव: {#alp#} महत्त्वाची सूचना: ₹10,000 पेक्षा जास्त किमतीच्या बक्षिसांवर नियमानुसार 30% TDS लागू आहे. कृपया विशेष नोंद घ्यावी: लागू असलेली 30% TDS रक्कम केवळ संबंधित अधिकृत डीलरच्या काउंटरवरच जमा करावी. कोणत्याही व्यक्तीने फोन कॉल, WhatsApp किंवा इतर कोणत्याही माध्यमातून TDS रक्कम भरण्याची मागणी केल्यास पैसे भरू नयेत. अशा कोणत्याही अनधिकृत मागणीला प्रतिसाद देऊ नये. ग्राहकांनी आर्थिक फसवणूक टाळण्यासाठी ही सूचना गांभीर्याने घ्यावी. अधिक माहितीसाठी डीलर संपर्क: {#num#} धनलक्ष्मी महा इव्हेंट्स – Dhanlakshmi Mahaevents';
 
 const W: any = {
   id: 715, customer_id: 11, prize_id: 3, customer_name: 'Akash Chandanshive', coupon_code: 'DMH0FHW9K', prize_name: 'Dinner Set',
@@ -61,7 +62,7 @@ const SETTINGS = { collection_date: '25/12/2026', contact_number: '9876543210' }
 function partA() {
   console.log('A. template fill + cleaning');
   check(WINNER_SMS_TEMPLATE_TEXT === EXPECTED_TEMPLATE, 'config text = the DLT-approved template, character for character');
-  check(WINNER_SMS_DLT_TEMPLATE_ID === '1177179663944744225', 'DLT template id 1177179663944744225');
+  check(WINNER_SMS_DLT_TEMPLATE_ID === '1177179750642076885', 'DLT template id 1177179750642076885');
   check((WINNER_SMS_TEMPLATE_TEXT.match(/\{#(alp|num)#\}/g) || []).join(',') === '{#alp#},{#alp#},{#alp#},{#alp#},{#num#},{#alp#},{#alp#},{#num#}', '8 placeholders, num at 5 and 8');
 
   const text = renderWinnerSms(W, SETTINGS);
@@ -69,7 +70,7 @@ function partA() {
   let i = 0;
   const expected = EXPECTED_TEMPLATE.replace(/\{#(alp|num)#\}/g, () => values[i++]);
   check(text === expected, 'filled text = template with variables 1-8 in order', text);
-  check(text.startsWith('अभिनंदन Akash Chandanshive! ') && text.endsWith('संपर्क: 9876543210. - Dhanlakshmi Mahaevents'), 'starts with the name, ends with the contact');
+  check(text.startsWith('अभिनंदन Akash Chandanshive! ') && text.endsWith('डीलर संपर्क: 9876543210 धनलक्ष्मी महा इव्हेंट्स – Dhanlakshmi Mahaevents'), 'starts with the name, ends with the contact');
   // order: replacing each value back by its placeholder gives the template again
   let back = text;
   for (const v of values) back = back.replace(v, '\u0000');
@@ -89,7 +90,7 @@ function partA() {
   check(v.customer_mobile === '9921221009', 'mobile variable = 10 digits (+91 dropped)', v.customer_mobile);
   check(v.contact_number === '9876543210' && winnerSmsValues(W, { collection_date: '', contact_number: '020-2345 6789' }).contact_number === '', 'fallback contact: +91 mobile -> 10 digits; not a 10-digit mobile -> unused', v.contact_number);
   const dirty = renderWinnerSms({ ...W, customer_name: 'Ra<m>esh {Patil}\n', shop_name: 'A|B^C~D' }, SETTINGS);
-  check(!/[<>{}|^~\n]/.test(dirty.replace(/\{#/g, '')) && dirty.includes('अभिनंदन Ra m esh Patil! ') && dirty.includes('डीलरचे नाव A B C D.'), 'dirty values cleaned in the final text');
+  check(!/[<>{}|^~\n]/.test(dirty) && dirty.includes('अभिनंदन Ra m esh Patil! ') && dirty.includes('डीलरचे नाव: A B C D महत्त्वाची'), 'dirty values cleaned in the final text');
   const max = fillWinnerSms({ customer_name: 'x'.repeat(40), coupon_code: 'x'.repeat(40), prize_name: 'x'.repeat(40), loan_number: 'x'.repeat(40), customer_mobile: '9'.repeat(40), collection_date: 'x'.repeat(40), dealer_name: 'x'.repeat(40), contact_number: '9'.repeat(40) } as any);
   check(!/x{31}|9{31}/.test(max), 'every variable capped at 30');
 }
@@ -123,7 +124,7 @@ async function partC() {
   const r = await sendTemplateSms({ mobile: '9921221009', message: text, templateId: WINNER_SMS_DLT_TEMPLATE_ID, routeId: '7', senderId: 'DLMEVB', contentType: 'unicode' });
   const p = requests[0]?.params || {};
   check(requests.length === 1 && p.smsContentType === 'unicode', 'smsContentType=unicode (same parameter as the Marathi coupon template)', JSON.stringify({ ...p, AUTH_KEY: '***' }));
-  check(p.tmid === '1177179663944744225' && typeof p.tmid === 'string', 'tmid sent as the 19-digit text (not a rounded number)');
+  check(p.tmid === '1177179750642076885' && typeof p.tmid === 'string', 'tmid sent as the 19-digit text (not a rounded number)');
   check(p.routeId === '7' && p.senderId === 'DLMEVB' && p.mobileNos === '9921221009' && p.message === text, 'route, sender, mobile, exact message');
   check(r.success && r.requestId === 'MSGCLUB-REQ-001' && r.raw === JSON.stringify(nextResponse), 'message id + raw response returned');
   nextResponse = { responseCode: '3002', response: 'Invalid template' };
@@ -134,20 +135,31 @@ async function partC() {
   // config -> gateway params
   process.env.MSGCLUB_WINNER_ROUTE_ID = '9';
   const cfg = winnerSmsConfig();
-  check(cfg.route_id === '9' && cfg.content_type === 'unicode' && cfg.template_id === '1177179663944744225' && cfg.sender_id === 'DLMEVB', 'config: promotional route from MSGCLUB_WINNER_ROUTE_ID, unicode, DLT id default');
+  check(cfg.route_id === '9' && cfg.content_type === 'unicode' && cfg.template_id === '1177179750642076885' && cfg.sender_id === 'DLMEVB' && cfg.enabled && cfg.problems.length === 0, 'config: route from MSGCLUB_WINNER_ROUTE_ID, unicode, DLT id from WINNER_SMS_TEMPLATE_ID');
   delete process.env.MSGCLUB_WINNER_ROUTE_ID;
   check(winnerSmsConfig().route_id === '1', 'route falls back to MSGCLUB_ROUTE_ID');
-  process.env.WINNER_SMS_DLT_TEMPLATE_ID = '1177000000000000009';
-  check(winnerSmsConfig().template_id === '1177000000000000009', 'old WINNER_SMS_DLT_TEMPLATE_ID still read');
-  process.env.MSGCLUB_WINNER_DLT_TEMPLATE_ID = '1177179663944744225';
-  check(winnerSmsConfig().template_id === '1177179663944744225', 'MSGCLUB_WINNER_DLT_TEMPLATE_ID wins');
-  delete process.env.WINNER_SMS_DLT_TEMPLATE_ID;
+  const keepId = process.env.WINNER_SMS_TEMPLATE_ID;
+  process.env.WINNER_SMS_TEMPLATE_ID = '';
+  process.env.MSGCLUB_WINNER_DLT_TEMPLATE_ID = '1177179750642076885';
+  process.env.WINNER_SMS_DLT_TEMPLATE_ID = '1177179750642076885';
+  let c = winnerSmsConfig();
+  check(!c.enabled && c.reason === 'NOT_CONFIGURED' && c.template_id === '' && c.missing.includes('WINNER_SMS_TEMPLATE_ID'), 'WINNER_SMS_TEMPLATE_ID empty -> refused (old keys MSGCLUB_WINNER_DLT_TEMPLATE_ID / WINNER_SMS_DLT_TEMPLATE_ID not read)', c.problems.join(' '));
   delete process.env.MSGCLUB_WINNER_DLT_TEMPLATE_ID;
-  const keep = process.env.WINNER_SMS_COLLECTION_DATE;
-  process.env.WINNER_SMS_COLLECTION_DATE = '';
+  delete process.env.WINNER_SMS_DLT_TEMPLATE_ID;
+  process.env.WINNER_SMS_TEMPLATE_ID = '1177179663944744225';
+  c = winnerSmsConfig();
+  check(!c.enabled && c.reason === 'NOT_CONFIGURED' && /1177179663944744225.*1177179750642076885/.test(c.problems.join(' ')), 'old template id 1177179663944744225 -> refused (text is the new template)', c.problems.join(' '));
+  process.env.WINNER_SMS_TEMPLATE_ID = keepId;
+  const keep = process.env.WINNER_PRIZE_COLLECTION_DATE;
+  process.env.WINNER_PRIZE_COLLECTION_DATE = '';
+  process.env.WINNER_SMS_COLLECTION_DATE = '25/12/2026';
   const nc = winnerSmsConfig();
-  check(!nc.enabled && nc.reason === 'NOT_CONFIGURED' && nc.missing.join() === 'WINNER_SMS_COLLECTION_DATE', 'collection date missing -> NOT_CONFIGURED (names the key)');
-  process.env.WINNER_SMS_COLLECTION_DATE = keep;
+  check(!nc.enabled && nc.reason === 'NOT_CONFIGURED' && nc.missing.join() === 'WINNER_PRIZE_COLLECTION_DATE' && /WINNER_PRIZE_COLLECTION_DATE/.test(nc.problems.join(' ')), 'collection date missing -> NOT_CONFIGURED (names the key; old WINNER_SMS_COLLECTION_DATE not read)');
+  delete process.env.WINNER_SMS_COLLECTION_DATE;
+  process.env.WINNER_PRIZE_COLLECTION_DATE = 'Saturday the 25th of December 2026 at noon';
+  const lc = winnerSmsConfig();
+  check(!lc.enabled && lc.reason === 'NOT_CONFIGURED' && /longer than/.test(lc.problems.join(' ')), 'collection date over 30 characters -> refused (never cut a date)');
+  process.env.WINNER_PRIZE_COLLECTION_DATE = keep;
 }
 
 /** In-memory stand-in for the winner_sms_log queries the service runs. */
@@ -198,6 +210,10 @@ function fakePool() {
   return pool;
 }
 
+// every winner is still declared unless a test says otherwise (the real lookup is getAdminWinner)
+const reverted = new Set<number>();
+setWinnerSmsEligibility(async (_pool, id) => (reverted.has(id) ? null : { id }));
+
 const calls: any[] = [];
 setWinnerSmsProvider(async (p) => {
   calls.push(p);
@@ -228,11 +244,14 @@ async function partD() {
   calls.length = 0;
   const r1 = await sendWinnerSms(pool, W, { adminId: 1 });
   const row = pool.rows[0];
-  check(r1.outcome === 'SENT' && calls.length === 1 && calls[0].message === renderWinnerSms(W, SETTINGS) && calls[0].contentType === 'unicode' && calls[0].templateId === '1177179663944744225', 'flags on: sent once, exact text, unicode, DLT id');
+  check(r1.outcome === 'SENT' && calls.length === 1 && calls[0].message === renderWinnerSms(W, SETTINGS) && calls[0].contentType === 'unicode' && calls[0].templateId === '1177179750642076885', 'flags on: sent once, exact text, unicode, DLT id');
   check(row.provider_message_id === 'REQ1' && /REQ1/.test(row.provider_raw) && row.provider_response === 'REQ1' && row.status === 'SENT', 'winner_sms_log keeps the MsgClub message id + raw response');
   check(r1.parts === smsPartCount(r1.message || '') && r1.message_id === 'REQ1', 'result carries part count + message id');
   const r2 = await sendWinnerSms(pool, W, { adminId: 1 });
   check(r2.outcome === 'ALREADY_SENT' && calls.length === 1, 'no accidental duplicate');
+  reverted.add(4242);
+  const rv = await sendWinnerSms(pool, { ...W, id: 4242 }, { adminId: 1, resend: true });
+  check(rv.outcome === 'FAILED' && rv.refused === true && rv.error === NOT_ELIGIBLE && calls.length === 1 && !pool.rows.some((x: any) => x.winner_id === 4242), 'reverted winner (read again before sending): never sent, nothing logged');
 
   // quiet hours: 21:00 - 08:59 IST
   check(quietUntil(IST(2026, 12, 8, 20, 59)) === null && quietUntil(IST(2026, 12, 8, 9, 0)) === null, '09:00 and 20:59 IST: allowed');
@@ -285,7 +304,7 @@ async function partF() {
   const shopW = { ...W, shop_contact: '+91 99700 11223' };
   check(winnerSmsContact(shopW, '9876543210').number === '9970011223' && winnerSmsContact(shopW, '9876543210').source === 'shop', "dealer's number used (10 digits, +91 dropped), env ignored");
   const text = renderWinnerSms(shopW, SETTINGS);
-  check(text.endsWith('संपर्क: 9970011223. - Dhanlakshmi Mahaevents'), 'last variable = dealer number', text.slice(-50));
+  check(text.endsWith('डीलर संपर्क: 9970011223 धनलक्ष्मी महा इव्हेंट्स – Dhanlakshmi Mahaevents'), 'last variable = dealer number', text.slice(-50));
   for (const bad of ['', null, '12345', '99700 1122', 'N/A', '5970011223']) {
     const c = winnerSmsContact({ shop_contact: bad as any }, '+91 98765 43210');
     if (c.number !== '9876543210' || c.source !== 'fallback') { check(false, `invalid shop number ${JSON.stringify(bad)} -> fallback`, JSON.stringify(c)); return; }
@@ -302,7 +321,7 @@ async function partF() {
   let pool = fakePool();
   calls.length = 0;
   const ok = await sendWinnerSms(pool, { ...W, id: 2001, shop_contact: '9970011223' }, { adminId: 1 });
-  check(ok.outcome === 'SENT' && calls.length === 1 && calls[0].message.endsWith('संपर्क: 9970011223. - Dhanlakshmi Mahaevents'), 'no env fallback: shop number sent');
+  check(ok.outcome === 'SENT' && calls.length === 1 && calls[0].message.endsWith('डीलर संपर्क: 9970011223 धनलक्ष्मी महा इव्हेंट्स – Dhanlakshmi Mahaevents'), 'no env fallback: shop number sent');
   const pv = winnerSmsMessage({ ...W, shop_contact: '9970011223' }, winnerSmsConfig());
   check(pv.contact === '9970011223' && pv.contact_source === 'shop', 'server preview reports the contact + its source');
   pool = fakePool();

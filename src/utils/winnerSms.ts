@@ -14,8 +14,8 @@ import {
 
 export type { WinnerSmsValues } from '../config/winnerSmsTemplate';
 
-/** Characters DLT / the gateway may reject inside a variable, plus control characters and line breaks. */
-const REJECTED = /[<>{}|^~\\[\]`\u0000-\u001f\u007f\u2028\u2029]/g;
+/** Characters that break DLT matching or the gateway inside a variable ({ } # among them), plus control characters and line breaks. */
+const REJECTED = /[<>{}#|^~\\[\]`\u0000-\u001f\u007f\u2028\u2029]/g;
 
 function graphemes(s: string): string[] {
   const Seg = (Intl as any).Segmenter;
@@ -120,4 +120,108 @@ export function smsPartCount(text: string): number {
   if (!n) return 0;
   const [single, multi] = isUnicodeSms(text) ? [70, 67] : [160, 153];
   return n <= single ? 1 : Math.ceil(n / multi);
+}
+
+// ─── checks: what the preview shows and what blocks a send ──────────────────────────────────────
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const PLACEHOLDER = /\{#(alp|num)#\}/g;
+const matchers = new Map<string, RegExp>();
+
+/**
+ * The 8 variable values when `message` is exactly the template with only its {#..#} parts replaced
+ * ({#alp#}: 1-30 characters without { } # or a line break; {#num#}: 1-30 digits); otherwise null.
+ */
+export function matchWinnerSmsTemplate(message: string, template = WINNER_SMS_TEMPLATE_TEXT): string[] | null {
+  let re = matchers.get(template);
+  if (!re) {
+    const src = template.split(PLACEHOLDER).map((part, i) => {
+      if (i % 2 === 0) return escapeRe(part);
+      return part === 'num' ? `(\\d{1,${WINNER_SMS_VAR_MAX}})` : `([^{}#\\r\\n\\u2028\\u2029]{1,${WINNER_SMS_VAR_MAX}}?)`;
+    });
+    re = new RegExp(`^${src.join('')}$`);
+    matchers.set(template, re);
+  }
+  const m = re.exec(String(message ?? ''));
+  return m ? m.slice(1) : null;
+}
+
+export type WinnerSmsProblemCode =
+  | 'NO_COLLECTION_DATE'
+  | 'NO_DEALER_CONTACT'
+  | 'INVALID_MOBILE'
+  | 'EMPTY_VALUE'
+  | 'VALUE_CUT'
+  | 'TEMPLATE_MISMATCH';
+
+export interface WinnerSmsProblem {
+  code: WinnerSmsProblemCode;
+  /** true: the SMS is not sent (refused) while this problem exists */
+  blocking: boolean;
+  field?: keyof WinnerSmsValues;
+  message: string;
+}
+
+/** Text a value has before the 30-character cut (same cleaning, no cut). */
+const uncut = (v: unknown) => String(v ?? '').replace(REJECTED, ' ').replace(/\s+/g, ' ').trim();
+
+type WinnerSmsInput = Parameters<typeof winnerSmsValues>[0];
+
+/**
+ * Everything the admin preview shows for one winner and the send path enforces: the exact message,
+ * its length + part count, the dealer contact used, and every problem (blocking ones refuse the send).
+ */
+export function checkWinnerSms(w: WinnerSmsInput, s: WinnerSmsSettings) {
+  const values = winnerSmsValues(w || {}, s);
+  const message = fillWinnerSms(values);
+  const contact = winnerSmsContact(w || {}, s.contact_number);
+  const problems: WinnerSmsProblem[] = [];
+  const raw: Partial<Record<keyof WinnerSmsValues, unknown>> = {
+    customer_name: w?.customer_name, coupon_code: w?.coupon_code, prize_name: w?.prize_name,
+    loan_number: w?.loan_number, collection_date: s.collection_date, dealer_name: w?.shop_name,
+  };
+
+  if (!values.collection_date) {
+    problems.push({ code: 'NO_COLLECTION_DATE', blocking: true, field: 'collection_date', message: 'Prize collection date is not set (WINNER_PRIZE_COLLECTION_DATE)' });
+  }
+  if (!values.contact_number) {
+    problems.push({ code: 'NO_DEALER_CONTACT', blocking: true, field: 'contact_number', message: 'No dealer contact number (the shop has no valid 10-digit number and WINNER_SMS_CONTACT_NUMBER is not set)' });
+  }
+  if (!normalizeIndianMobile(w?.customer_mobile)) {
+    problems.push({ code: 'INVALID_MOBILE', blocking: true, field: 'customer_mobile', message: 'Customer mobile is not a valid 10-digit number' });
+  }
+  for (const v of WINNER_SMS_VARIABLES) {
+    if (v.type !== 'alp' || v.key === 'collection_date') continue;
+    if (!values[v.key]) problems.push({ code: 'EMPTY_VALUE', blocking: true, field: v.key, message: `${v.label} is empty` });
+  }
+  for (const v of WINNER_SMS_VARIABLES) {
+    if (v.type !== 'alp') continue;
+    const full = uncut(raw[v.key]);
+    if (full.length > WINNER_SMS_VAR_MAX) {
+      // a cut date would tell the winner the wrong day: refuse; a cut name / shop is only shortened
+      const blocking = v.key === 'collection_date';
+      problems.push({
+        code: 'VALUE_CUT', blocking, field: v.key,
+        message: `${v.label} is too long (${full.length} characters, DLT limit ${WINNER_SMS_VAR_MAX})${blocking ? '' : `: sent as "${values[v.key]}"`}`,
+      });
+    }
+  }
+  if (!problems.some((p) => p.blocking) && !matchWinnerSmsTemplate(message)) {
+    problems.push({ code: 'TEMPLATE_MISMATCH', blocking: true, message: 'The message does not match the approved DLT template' });
+  }
+  return {
+    message,
+    values,
+    parts: smsPartCount(message),
+    chars: message.length,
+    contact: contact.number,
+    contact_source: contact.source,
+    problems,
+    sendable: !problems.some((p) => p.blocking),
+  };
+}
+
+/** The blocking problems as one sentence ('' when the SMS can be sent). */
+export function winnerSmsRefusal(problems: WinnerSmsProblem[]): string {
+  return problems.filter((p) => p.blocking).map((p) => p.message).join('; ');
 }

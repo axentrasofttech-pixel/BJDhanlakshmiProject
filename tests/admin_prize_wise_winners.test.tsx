@@ -26,15 +26,15 @@ import '../src/i18n';
 // never reach a real gateway from this test, whatever .env says
 process.env.MSGCLUB_AUTH_KEY = '';
 process.env.MSGCLUB_ENDPOINT = 'http://127.0.0.1:9/blocked';
-process.env.WINNER_SMS_COLLECTION_DATE = '25/12/2026';
+process.env.WINNER_PRIZE_COLLECTION_DATE = '25/12/2026';
 process.env.WINNER_SMS_CONTACT_NUMBER = '9876543210';
-process.env.MSGCLUB_WINNER_DLT_TEMPLATE_ID = '1177000000000000001';
+process.env.WINNER_SMS_TEMPLATE_ID = '1177179750642076885';
 process.env.WINNER_SMS_RATE_PER_SEC = '20';
 
-import { normalizeIndianMobile, renderWinnerSms, smsPartCount } from '../src/utils/winnerSms';
+import { checkWinnerSms, normalizeIndianMobile, renderWinnerSms, smsPartCount } from '../src/utils/winnerSms';
 const SETTINGS = { collection_date: '25/12/2026', contact_number: '9876543210' };
 import {
-  winnerSmsConfig, setWinnerSmsProvider, setWinnerSmsClock, sendWinnerSms, startSmsJob, getSmsJob, smsStatusFor, _resetSmsJobsForTests,
+  winnerSmsConfig, setWinnerSmsProvider, setWinnerSmsClock, setWinnerSmsEligibility, sendWinnerSms, startSmsJob, getSmsJob, smsStatusFor, _resetSmsJobsForTests, NOT_ELIGIBLE,
 } from '../src/server/winnerSmsService';
 import { JobPanel, PrizeTable, PrizeWinnersTable, SmsBadge, SmsModal, smsSentLabel } from '../src/components/winners/PrizeWiseWinners';
 
@@ -62,7 +62,7 @@ function partA() {
   console.log('A. SMS helpers');
   const w = { customer_name: '  Ramesh  Patil ', coupon_code: 'DMH0FHW9K', prize_name: 'Dinner Set', loan_number: 'BR123', customer_mobile: '9822012345', shop_name: 'BIG BOSS' };
   const text = renderWinnerSms(w, SETTINGS);
-  check(text.startsWith('अभिनंदन Ramesh Patil! ') && text.includes('कूपन क्रमांक DMH0FHW9K द्वारे Dinner Set हे बक्षीस') && text.includes('कर्ज क्रमांक BR123.') && text.includes('डीलरचे नाव BIG BOSS.'), 'Dhan-BJ-Win template filled', text);
+  check(text.startsWith('अभिनंदन Ramesh Patil! ') && text.includes('कूपन क्रमांक DMH0FHW9K द्वारे Dinner Set हे बक्षीस') && text.includes('* कर्ज क्रमांक: BR123 *') && text.includes('* डीलरचे नाव: BIG BOSS महत्त्वाची सूचना') && text.endsWith('धनलक्ष्मी महा इव्हेंट्स – Dhanlakshmi Mahaevents'), 'Dhan-BJ-Winners template filled', text);
   check(normalizeIndianMobile('+91 98220 12345') === '9822012345' && normalizeIndianMobile('09822012345') === '9822012345', 'mobile normalised');
   check(normalizeIndianMobile('12345') === '' && normalizeIndianMobile('5822012345') === '' && normalizeIndianMobile('98XXXXXX45') === '', 'invalid / masked mobile rejected');
 }
@@ -76,15 +76,15 @@ function partB() {
   flags('', '');
   check(!winnerSmsConfig().enabled, 'flags missing -> off');
   flags('true', 'false');
-  check(winnerSmsConfig().enabled && winnerSmsConfig().template.startsWith('अभिनंदन {#alp#}!') && winnerSmsConfig().template_id === '1177000000000000001', 'both flags OK -> on, DLT template, id from env');
+  check(winnerSmsConfig().enabled && winnerSmsConfig().template.startsWith('अभिनंदन {#alp#}!') && winnerSmsConfig().template_id === '1177179750642076885', 'both flags OK -> on, DLT template, id from env');
   const keep = process.env.WINNER_SMS_CONTACT_NUMBER;
   process.env.WINNER_SMS_CONTACT_NUMBER = '';
   check(winnerSmsConfig().enabled, 'fallback contact number is optional');
   process.env.WINNER_SMS_CONTACT_NUMBER = keep;
-  const keepDate = process.env.WINNER_SMS_COLLECTION_DATE;
-  process.env.WINNER_SMS_COLLECTION_DATE = '';
+  const keepDate = process.env.WINNER_PRIZE_COLLECTION_DATE;
+  process.env.WINNER_PRIZE_COLLECTION_DATE = '';
   check(!winnerSmsConfig().enabled && winnerSmsConfig().reason === 'NOT_CONFIGURED', 'collection date missing -> not configured');
-  process.env.WINNER_SMS_COLLECTION_DATE = keepDate;
+  process.env.WINNER_PRIZE_COLLECTION_DATE = keepDate;
   check(winnerSmsConfig().rate_per_sec === 20, 'rate from env');
 }
 
@@ -95,7 +95,7 @@ const ROW: any = {
   sms_status: 'NOT_SENT', sms_sent_at: '', sms_error: '',
 };
 const SENT_ROW: any = { ...ROW, id: 716, customer_name: 'Sunita Pawar', sms_status: 'SENT', sms_sent_at: '2026-12-07T10:12:00.000Z' };
-const CFG: any = { enabled: true, reason: '', template: '', template_name: 'Dhan-BJ-Win', template_id: '1177000000000000001', rate_per_sec: 5, ...SETTINGS, quiet_now: false };
+const CFG: any = { enabled: true, reason: '', template: '', template_name: 'Dhan-BJ-Winners', template_id: '1177179750642076885', sender_id: 'DLMEVB', problems: [], rate_per_sec: 5, ...SETTINGS, quiet_now: false };
 
 function partC() {
   console.log('C. UI');
@@ -126,7 +126,11 @@ function partC() {
   check(/data-testid="sms-contact"[^>]*data-source="fallback"/.test(one) && /data-testid="sms-contact-number"[^>]*>9876543210</.test(one), 'no shop number: preview shows the fallback contact');
   const shopRow = { ...ROW, shop_contact: '99700 11223' };
   const withShop = renderToStaticMarkup(<SmsModal state={{ kind: 'one', winner: shopRow }} cfg={CFG} winners={[shopRow]} prizeName="Dinner Set" authFetch={fetch} onClose={() => {}} onSendOne={noop} onSendAll={noop} />);
-  check(/data-source="shop"/.test(withShop) && /data-testid="sms-contact-number"[^>]*>9970011223</.test(withShop) && /Dealer&#x27;s number: BIG BOSS|Dealer's number: BIG BOSS/.test(withShop) && withShop.includes('संपर्क: 9970011223.'), "shop number: preview shows the dealer's number in the text and the contact row");
+  check(/data-source="shop"/.test(withShop) && /data-testid="sms-contact-number"[^>]*>9970011223</.test(withShop) && /Dealer&#x27;s number: BIG BOSS|Dealer's number: BIG BOSS/.test(withShop) && withShop.includes('डीलर संपर्क: 9970011223 '), "shop number: preview shows the dealer's number in the text and the contact row");
+  check(/data-testid="sms-template-line"[^>]*>DLT template 1177179750642076885 · Dhan-BJ-Winners · Sender DLMEVB</.test(one), 'preview shows template id, name and sender');
+  check(/data-testid="sms-problems" data-count="0"/.test(one) && /No problems/.test(one), 'no problem: preview says the message matches the template');
+  const noDate = renderToStaticMarkup(<SmsModal state={{ kind: 'one', winner: { ...ROW, customer_name: 'Shrimant Rajendrasinh Vishwasrao Bhosale Deshmukh' } }} cfg={{ ...CFG, collection_date: '', contact_number: '', enabled: false, reason: 'NOT_CONFIGURED', problems: ['WINNER_PRIZE_COLLECTION_DATE is not set (prize collection date, e.g. 25 December 2026).'] }} winners={[ROW]} prizeName="Dinner Set" authFetch={fetch} onClose={() => {}} onSendOne={noop} onSendAll={noop} />);
+  check(/data-testid="sms-problems" data-count="3"/.test(noDate) && /WINNER_PRIZE_COLLECTION_DATE is not set/.test(noDate) && /No dealer contact number/.test(noDate) && /Customer name is too long \(\d+ characters, DLT limit 30\)/.test(noDate), 'problems shown: missing date, missing dealer number, too long', (noDate.match(/data-testid="sms-problems"[\s\S]{0,600}/) || [''])[0]);
   check(/data-testid="sms-quiet-note"/.test(quiet) && /Schedule for 9 AM/.test(quiet), 'quiet hours: note + "Schedule for 9 AM" button');
   check(/Scheduled 9 AM/.test(renderToStaticMarkup(<SmsBadge status="SCHEDULED" />)), 'badge: Scheduled 9 AM');
   check(/Send test SMS/.test(one) && /data-testid="sms-test-mobile"/.test(one) && /Cancel/.test(one), 'test SMS option + Cancel / Send');
@@ -254,12 +258,12 @@ async function partE() {
     calls.length = 0;
     const r1 = await sendWinnerSms(pool, await getAdminWinner(pool, w1.id), { adminId: 1 });
     const [[log]]: any = await pool.query('SELECT * FROM winner_sms_log WHERE id = ?', [r1.log_id]);
-    check(r1.outcome === 'SENT' && log?.status === 'SENT' && !!log.sent_at && log.admin_id === 1 && log.template_id === '1177000000000000001' && log.mobile === normalizeIndianMobile(w1.customer_mobile) && log.provider_response === 'REQ1' && (log.provider_message_id === undefined || log.provider_message_id === 'REQ1'), 'single send logs SENT (mobile, template, response, admin, sent_at)');
+    check(r1.outcome === 'SENT' && log?.status === 'SENT' && !!log.sent_at && log.admin_id === 1 && log.template_id === '1177179750642076885' && log.mobile === normalizeIndianMobile(w1.customer_mobile) && log.provider_response === 'REQ1' && (log.provider_message_id === undefined || log.provider_message_id === 'REQ1'), 'single send logs SENT (mobile, template, response, admin, sent_at)');
     check(calls.length === 1 && calls[0].message === renderWinnerSms(w1, SETTINGS) && (calls[0] as any).contentType === 'unicode', 'gateway got the exact preview text');
     const aw: any = await getAdminWinner(pool, w1.id);
     const [[rr]]: any = await pool.query('SELECT r.contact_no FROM winners w JOIN retailers r ON r.id = w.retailer_id WHERE w.id = ?', [w1.id]);
     const wantContact = normalizeIndianMobile(rr?.contact_no) || '9876543210';
-    check('shop_contact' in aw && String(aw.shop_contact) === String(rr?.contact_no ?? '').trim() && calls[0].message.endsWith(`संपर्क: ${wantContact}. - Dhanlakshmi Mahaevents`), `contact = winner's shop contact_no (${normalizeIndianMobile(rr?.contact_no) ? 'shop' : 'fallback'})`);
+    check('shop_contact' in aw && String(aw.shop_contact) === String(rr?.contact_no ?? '').trim() && calls[0].message.endsWith(`डीलर संपर्क: ${wantContact} धनलक्ष्मी महा इव्हेंट्स – Dhanlakshmi Mahaevents`), `contact = winner's shop contact_no (${normalizeIndianMobile(rr?.contact_no) ? 'shop' : 'fallback'})`);
     check(d0!.winners.every((w: any) => 'shop_contact' in w), 'prize rows carry the shop contact');
     const r2 = await sendWinnerSms(pool, await getAdminWinner(pool, w1.id), { adminId: 1 });
     check(r2.outcome === 'ALREADY_SENT' && calls.length === 1, 'second send without confirm -> ALREADY_SENT, nothing sent');
@@ -296,7 +300,8 @@ async function partE() {
     let j: any = job;
     for (let i = 0; i < 600 && j.status === 'RUNNING'; i++) { await new Promise((r) => setTimeout(r, 50)); j = getSmsJob(job.id); }
     const elapsed = Date.now() - t0;
-    const invalid = d1!.winners.filter((w: any) => !normalizeIndianMobile(w.customer_mobile) && w.sms_status !== 'SENT').length;
+    // refused (blocking problem: invalid mobile, empty loan number, ...) are counted as failed
+    const invalid = d1!.winners.filter((w: any) => !checkWinnerSms(w, SETTINGS).sendable && w.sms_status !== 'SENT').length;
     check(j.status === 'DONE' && j.done === j.total && j.total === d1!.total, `job done ${j.done}/${j.total}`);
     check(j.skipped === sentBefore && j.sent + j.failed + j.skipped === j.total, `already-sent skipped (${j.skipped}), sent ${j.sent}, failed ${j.failed}`);
     check(j.failed === 1 + invalid && j.failed_winner_ids.includes(w3.id), 'failure reported with winner ids');
@@ -312,6 +317,31 @@ async function partE() {
     check(d2!.sms.sent === d2!.total - invalid && d2!.winners.find((w: any) => w.id === w3.id)?.sms_status === 'SENT', `prize view counts: ${d2!.sms.sent} sent, ${d2!.sms.failed} failed`);
     const g2 = await listPrizeGroups(pool, {});
     check(g2.prizes.find((p: any) => p.prize_id === big.prize_id)?.sms_sent === d2!.sms.sent, 'prize list "SMS sent" = prize view');
+
+    // routes on the real data: preview, test SMS, refused (422), not configured (403)
+    {
+      const { registerPrizeWiseRoutes } = await import('../src/server/winnersRoutes');
+      const { app, routes } = recorder();
+      registerPrizeWiseRoutes(app, pool);
+      const h = (m: string, p: string) => routes.find((r) => r.method === m && r.path === p)!.handlers.slice(1);
+      const aw2: any = await getAdminWinner(pool, w2.id);
+      const pv = await run(h('GET', '/api/admin/winners/:id/sms/preview'), { params: { id: String(w2.id) }, query: {} });
+      check(pv.statusCode === 200 && pv.body.message === renderWinnerSms(aw2, SETTINGS) && pv.body.parts === smsPartCount(pv.body.message) && pv.body.sender_id === 'DLMEVB' && pv.body.template_id === '1177179750642076885' && Array.isArray(pv.body.problems) && Array.isArray(pv.body.config_problems), `preview route: exact text, ${pv.body.parts} parts, sender, template id, problems`);
+      calls.length = 0;
+      const ts = await run(h('POST', '/api/admin/winners/sms/test'), { params: {}, body: { winner_id: w2.id, mobile: '+91 98220 99999' }, user: { id: 1 } });
+      const [[tl]]: any = await pool.query('SELECT kind, winner_id, mobile, status FROM winner_sms_log WHERE id = ?', [ts.body?.log_id || 0]);
+      check(ts.statusCode === 200 && calls.length === 1 && calls[0].mobile === '9822099999' && calls[0].message === pv.body.message && tl?.kind === 'TEST' && tl?.winner_id === null && tl?.status === 'SENT', 'Send test SMS: the real winner text to the ONE typed number (mocked), logged TEST');
+      setWinnerSmsEligibility(async () => null);
+      const nr = await run(h('POST', '/api/admin/winners/:id/sms'), { params: { id: String(w2.id) }, body: { resend: true }, user: { id: 1 } });
+      setWinnerSmsEligibility(null);
+      check(nr.statusCode === 422 && nr.body?.code === 'SMS_NOT_SENDABLE' && nr.body?.message === NOT_ELIGIBLE && calls.length === 1, 'not eligible at send time -> 422 SMS_NOT_SENDABLE, gateway not called');
+      const keepD = process.env.WINNER_PRIZE_COLLECTION_DATE;
+      process.env.WINNER_PRIZE_COLLECTION_DATE = '';
+      const nd = await run(h('POST', '/api/admin/winners/:id/sms'), { params: { id: String(w2.id) }, body: { resend: true }, user: { id: 1 } });
+      const ndt = await run(h('POST', '/api/admin/winners/sms/test'), { params: {}, body: { winner_id: w2.id, mobile: '9822099999' }, user: { id: 1 } });
+      process.env.WINNER_PRIZE_COLLECTION_DATE = keepD;
+      check(nd.statusCode === 403 && nd.body?.code === 'SMS_NOT_CONFIGURED' && /WINNER_PRIZE_COLLECTION_DATE is not set/.test(nd.body?.message) && ndt.statusCode === 403 && calls.length === 1, 'no collection date -> single + test refused 403 with a clear message', nd.body?.message);
+    }
 
     // flags off: nothing sent, nothing logged
     flags('false', 'false');
@@ -351,7 +381,7 @@ async function partE() {
 }
 
 (async () => {
-  setWinnerSmsClock(() => Date.UTC(2026, 11, 8, 6, 30)); // 12:00 IST: outside the promotional quiet hours
+  setWinnerSmsClock(() => Date.UTC(2026, 11, 8, 6, 30)); // 12:00 IST: outside the quiet hours
   partA(); partB(); partC();
   await partD();
   await partE();

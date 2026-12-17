@@ -1,21 +1,25 @@
 /**
  * Winner SMS from the admin Winners page ("Prize-wise" tab): single send, bulk background job and
  * test message, all through the existing MsgClub gateway with ONE DLT-approved template
- * (src/config/winnerSmsTemplate.ts: "Dhan-BJ-Win", Marathi, sent as Unicode).
+ * (src/config/winnerSmsTemplate.ts: "Dhan-BJ-Winners", Service Implicit, Marathi, sent as Unicode).
  *
  * Config (server .env):
- *   WINNER_SMS_COLLECTION_DATE      variable 6, e.g. 25/12/2026            (required)
- *   WINNER_SMS_CONTACT_NUMBER       optional fallback for variable 8 ("संपर्क"), which is the
+ *   WINNER_SMS_TEMPLATE_ID          MsgClub tmid = DLT id 1177179750642076885        (required)
+ *   WINNER_PRIZE_COLLECTION_DATE    variable 6, text, e.g. 25 December 2026 (<= 30)  (required)
+ *   WINNER_SMS_CONTACT_NUMBER       optional fallback for variable 8 (dealer contact), which is the
  *                                   dealer's retailers.contact_no; used when the shop has no valid number
- *   MSGCLUB_WINNER_DLT_TEMPLATE_ID  MsgClub tmid; default 1177179663944744225
- *                                   (the older WINNER_SMS_DLT_TEMPLATE_ID is still read)
- *   MSGCLUB_WINNER_ROUTE_ID         promotional route; default MSGCLUB_ROUTE_ID
+ *   MSGCLUB_WINNER_ROUTE_ID         MsgClub route for this template; default MSGCLUB_ROUTE_ID
  *   WINNER_SMS_RATE_PER_SEC         bulk rate limit (default 5 per second)
+ * The old keys WINNER_SMS_COLLECTION_DATE, MSGCLUB_WINNER_DLT_TEMPLATE_ID and WINNER_SMS_DLT_TEMPLATE_ID
+ * are no longer read (they belonged to the retired template 1177179663944744225).
  * Sending is allowed only when WINNER_NOTIFICATIONS_ENABLED=true and NOTIFICATIONS_DISABLED is not
- * true (and the collection date is set); otherwise every send is refused. A winner with no valid
- * dealer number and no fallback is not sent (logged FAILED).
+ * true, the template id is the approved one and the collection date is set; otherwise every send is
+ * refused. A winner whose message has a blocking problem (no dealer number, invalid mobile, empty
+ * value, ...: checkWinnerSms in src/utils/winnerSms.ts) is not sent (logged FAILED, "refused").
+ * Right before each send the winner is read again: one that was reverted meanwhile (or whose batch
+ * is no longer COMPLETED) is never sent.
  *
- * Promotional template: nothing is sent between 9 PM and 9 AM IST. A send asked for in those hours
+ * Quiet hours: nothing is sent between 9 PM and 9 AM IST. A send asked for in those hours
  * is queued and goes out at 9 AM ("Scheduled for 9 AM"); a bulk job waits and continues at 9 AM.
  * The queue lives in this server process (pm2 runs one instance): a restart before 9 AM drops it and
  * those winners show "Not sent" again (nothing is ever sent twice).
@@ -36,7 +40,8 @@ import crypto from 'crypto';
 import { isNotificationsDisabled } from './outboundGuard';
 import { isWinnerNotificationsEnabled } from './winnerNotificationService';
 import { sendTemplateSms, SendTemplateSmsParams, SmsSendResult } from './smsService';
-import { cleanSmsText, normalizeIndianMobile, renderWinnerSms, smsPartCount, winnerSmsContact } from '../utils/winnerSms';
+import { checkWinnerSms, cleanSmsText, normalizeIndianMobile, winnerSmsRefusal } from '../utils/winnerSms';
+import { getAdminWinner } from './winnersQueryService';
 import {
   WINNER_SMS_DLT_TEMPLATE_ID,
   WINNER_SMS_SENDER_ID,
@@ -48,10 +53,12 @@ export type WinnerSmsState = 'NOT_SENT' | 'SENDING' | 'SENT' | 'FAILED' | 'SCHED
 
 export interface WinnerSmsConfig {
   enabled: boolean;
-  /** '' when enabled; SWITCHED_OFF (flags) or NOT_CONFIGURED (collection date missing). */
+  /** '' when enabled; SWITCHED_OFF (flags) or NOT_CONFIGURED (template id / collection date). */
   reason: '' | 'SWITCHED_OFF' | 'NOT_CONFIGURED';
-  /** env keys still to set when NOT_CONFIGURED */
+  /** env keys to set or fix (also listed while switched off, so the preview can show them) */
   missing: string[];
+  /** one sentence per configuration problem (what the preview and a NOT_CONFIGURED refusal show) */
+  problems: string[];
   template: string;
   template_name: string;
   template_id: string;
@@ -61,7 +68,7 @@ export interface WinnerSmsConfig {
   collection_date: string;
   contact_number: string;
   rate_per_sec: number;
-  /** promotional: no sending 21:00-09:00 IST */
+  /** quiet hours: no sending 21:00-09:00 IST */
   quiet_now: boolean;
   /** ISO time sending resumes (9 AM IST) when quiet_now, else '' */
   resumes_at: string;
@@ -70,22 +77,36 @@ export interface WinnerSmsConfig {
 const envStr = (k: string) => String(process.env[k] ?? '').trim();
 
 export function winnerSmsConfig(): WinnerSmsConfig {
-  const collectionDate = cleanSmsText(envStr('WINNER_SMS_COLLECTION_DATE'));
+  const rawDate = envStr('WINNER_PRIZE_COLLECTION_DATE');
+  const collectionDate = cleanSmsText(rawDate);
   // optional: only for winners whose dealer (shop) has no valid contact number
   const contact = normalizeIndianMobile(envStr('WINNER_SMS_CONTACT_NUMBER'));
-  const templateId =
-    envStr('MSGCLUB_WINNER_DLT_TEMPLATE_ID').replace(/\D/g, '') ||
-    envStr('WINNER_SMS_DLT_TEMPLATE_ID').replace(/\D/g, '') ||
-    WINNER_SMS_DLT_TEMPLATE_ID;
+  const templateId = envStr('WINNER_SMS_TEMPLATE_ID').replace(/\D/g, '');
   const rate = Number(process.env.WINNER_SMS_RATE_PER_SEC);
   const flagsOn = isWinnerNotificationsEnabled() && !isNotificationsDisabled();
-  const missing = [!collectionDate && 'WINNER_SMS_COLLECTION_DATE'].filter(Boolean) as string[];
-  const reason: WinnerSmsConfig['reason'] = !flagsOn ? 'SWITCHED_OFF' : missing.length ? 'NOT_CONFIGURED' : '';
+  const missing: string[] = [];
+  const problems: string[] = [];
+  if (!templateId) {
+    missing.push('WINNER_SMS_TEMPLATE_ID');
+    problems.push(`WINNER_SMS_TEMPLATE_ID is not set (DLT template id ${WINNER_SMS_DLT_TEMPLATE_ID}, ${WINNER_SMS_TEMPLATE_NAME}).`);
+  } else if (templateId !== WINNER_SMS_DLT_TEMPLATE_ID) {
+    missing.push('WINNER_SMS_TEMPLATE_ID');
+    problems.push(`WINNER_SMS_TEMPLATE_ID is ${templateId}, but the message text in this build is DLT template ${WINNER_SMS_DLT_TEMPLATE_ID} (${WINNER_SMS_TEMPLATE_NAME}).`);
+  }
+  if (!collectionDate) {
+    missing.push('WINNER_PRIZE_COLLECTION_DATE');
+    problems.push('WINNER_PRIZE_COLLECTION_DATE is not set (prize collection date, e.g. 25 December 2026).');
+  } else if (cleanSmsText(rawDate, 1000).length > collectionDate.length) {
+    missing.push('WINNER_PRIZE_COLLECTION_DATE');
+    problems.push(`WINNER_PRIZE_COLLECTION_DATE is longer than the DLT limit of 30 characters.`);
+  }
+  const reason: WinnerSmsConfig['reason'] = !flagsOn ? 'SWITCHED_OFF' : problems.length ? 'NOT_CONFIGURED' : '';
   const resume = quietUntil();
   return {
     enabled: reason === '',
     reason,
     missing,
+    problems,
     template: WINNER_SMS_TEMPLATE_TEXT,
     template_name: WINNER_SMS_TEMPLATE_NAME,
     template_id: templateId,
@@ -100,16 +121,23 @@ export function winnerSmsConfig(): WinnerSmsConfig {
   };
 }
 
-/** The exact message for one winner + its SMS part count (what the preview shows and what is sent). */
+/**
+ * The exact message for one winner (what the preview shows and what is sent): text, length, SMS
+ * part count, variable values, dealer contact used, and every problem. `problems` are this winner's
+ * (blocking ones refuse the send); `config_problems` are the server's (template id, collection date).
+ */
 export function winnerSmsMessage(w: any, cfg: WinnerSmsConfig = winnerSmsConfig()) {
-  const message = renderWinnerSms(w || {}, { collection_date: cfg.collection_date, contact_number: cfg.contact_number });
-  const contact = winnerSmsContact(w || {}, cfg.contact_number);
-  return { message, parts: smsPartCount(message), chars: message.length, contact: contact.number, contact_source: contact.source };
+  const check = checkWinnerSms(w || {}, { collection_date: cfg.collection_date, contact_number: cfg.contact_number });
+  return {
+    ...check,
+    template_id: cfg.template_id,
+    template_name: cfg.template_name,
+    config_problems: cfg.problems,
+    sendable: check.sendable && cfg.problems.length === 0,
+  };
 }
 
-const NO_CONTACT = 'No dealer contact number (shop has no valid number and WINNER_SMS_CONTACT_NUMBER is not set)';
-
-// ─── clock + quiet hours (promotional route) ──────────────────────────────────────────────────────
+// ─── clock + quiet hours (9 PM - 9 AM IST) ────────────────────────────────────────────────────────
 
 let clock: () => number = () => Date.now();
 /** Tests only: a fixed clock (null restores the real one). */
@@ -377,9 +405,21 @@ export interface SendResult {
   /** SCHEDULED / QUIET: when it goes out (9 AM IST) */
   scheduled_for?: string;
   message_id?: string;
+  /** FAILED without trying the gateway: the message has a blocking problem or the winner is not eligible */
+  refused?: boolean;
 }
 
 const STALE_LOCK_MINUTES = 2;
+
+export const NOT_ELIGIBLE = 'Not a declared winner any more (reverted, or the draw batch is not COMPLETED): no SMS';
+
+/** The winner as it is now (declared, COMPLETED batch, not reverted), or null. Replaceable in tests. */
+type Eligibility = (pool: any, winnerId: number) => Promise<any | null>;
+let eligibility: Eligibility = (pool, id) => getAdminWinner(pool, id);
+/** Tests only: replace the "is this still a declared winner" lookup (null restores the DB query). */
+export function setWinnerSmsEligibility(fn: Eligibility | null) {
+  eligibility = fn || ((pool, id) => getAdminWinner(pool, id));
+}
 
 async function alreadySent(pool: any, winnerId: number, exceptId = 0) {
   const [[prev]]: any = await pool.query(
@@ -405,18 +445,23 @@ export async function sendWinnerSms(
   if (!cfg.enabled) return { outcome: 'DISABLED', error: cfg.reason };
   if (!(await smsLogReady(pool))) return { outcome: 'UNAVAILABLE', error: 'winner_sms_log table is missing' };
   const winnerId = Number(w?.id);
-  const { message, parts, contact } = winnerSmsMessage(w, cfg);
+  // read the winner again right before sending (a bulk job or a 9 AM queue may run long after the
+  // list was loaded): a winner reverted meanwhile, or whose batch is not COMPLETED, is never sent
+  const now = winnerId > 0 ? await eligibility(pool, winnerId) : null;
+  if (!now) return { outcome: 'FAILED', refused: true, error: NOT_ELIGIBLE };
+  w = { ...w, ...now };
+  const { message, parts, problems } = winnerSmsMessage(w, cfg);
   const mobile = normalizeIndianMobile(w?.customer_mobile);
   const base = [w?.customer_id ?? null, w?.prize_id ?? null, cfg.template_id, message, opts.jobId || null, opts.adminId ?? null];
 
-  const refusal = !mobile ? 'Invalid mobile number' : !contact ? NO_CONTACT : '';
+  const refusal = short(winnerSmsRefusal(problems));
   if (refusal) {
     const [r]: any = await pool.query(
       `INSERT INTO winner_sms_log (kind, winner_id, customer_id, prize_id, mobile, template_id, message, job_id, admin_id, status, provider_response)
        VALUES ('WINNER', ?, ?, ?, ?, ?, ?, ?, ?, 'FAILED', ?)`,
       [winnerId, base[0], base[1], mobile || short(w?.customer_mobile, 20), ...base.slice(2), refusal]
     );
-    return { outcome: 'FAILED', log_id: Number(r.insertId), error: refusal, message, parts };
+    return { outcome: 'FAILED', refused: true, log_id: Number(r.insertId), error: refusal, message, parts };
   }
 
   const resume = quietUntil();
@@ -488,15 +533,20 @@ export async function sendWinnerSms(
   };
 }
 
-/** The preview message sent to a number the admin types (logged as TEST; winner status unchanged). */
+/**
+ * "Send test SMS": the exact message of a real winner (the admin picks the winner) sent to ONE
+ * number the admin types, to check delivery before the bulk send. Logged as TEST; the winner's own
+ * status is unchanged. Same switches and checks as a real send.
+ */
 export async function sendTestSms(pool: any, w: any, rawMobile: unknown, adminId?: number | null): Promise<SendResult> {
   const cfg = winnerSmsConfig();
   if (!cfg.enabled) return { outcome: 'DISABLED', error: cfg.reason };
   if (!(await smsLogReady(pool))) return { outcome: 'UNAVAILABLE', error: 'winner_sms_log table is missing' };
   const mobile = normalizeIndianMobile(rawMobile);
   if (!mobile) return { outcome: 'FAILED', error: 'Invalid mobile number' };
-  const { message, parts, contact } = winnerSmsMessage(w, cfg);
-  if (!contact) return { outcome: 'FAILED', error: NO_CONTACT, message, parts };
+  const { message, parts, problems } = winnerSmsMessage(w, cfg);
+  const refusal = winnerSmsRefusal(problems);
+  if (refusal) return { outcome: 'FAILED', refused: true, error: refusal, message, parts };
   const resume = quietUntil();
   if (resume) {
     const at = enqueue(
@@ -616,7 +666,7 @@ export function startSmsJob(
       try {
         let r = await sendWinnerSms(pool, w, { adminId: job.admin_id, resend: input.includeSent, jobId: job.id, beforeSend: gate, quiet: 'refuse' });
         while (r.outcome === 'QUIET') {
-          // promotional quiet hours: wait for 9 AM IST, then carry on with the same winner
+          // quiet hours: wait for 9 AM IST, then carry on with the same winner
           job.status = 'SCHEDULED';
           job.scheduled_for = r.scheduled_for || '';
           await waitUntil(new Date(job.scheduled_for));

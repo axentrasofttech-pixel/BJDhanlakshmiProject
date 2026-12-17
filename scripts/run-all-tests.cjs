@@ -49,6 +49,10 @@ const TS_SUITES = [
   'tests/previous_winner_rule_in_code.test.ts',
   'tests/prize_videos_and_diamond_names.test.ts',
   'tests/winners_export_hierarchy.test.ts',
+  // winner SMS: gateway mocked in every one of them, no real SMS can leave
+  'tests/winner_sms_msgclub_template.test.ts',
+  'tests/winner_sms_dhan_bj_winners.test.ts',
+  'tests/admin_prize_wise_winners.test.tsx',
 ];
 // Existing suites check the enforced campaign order: run them (and the test server) with
 // DRAW_ENFORCE_LEVEL_ORDER=true. tests/draw_any_level_order.test.ts switches it off itself.

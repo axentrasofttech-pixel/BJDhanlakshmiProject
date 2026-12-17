@@ -167,6 +167,9 @@ Restore/preserve your live `/www/wwwroot/dhanlakshmimahaevents/.env` and verify 
 | `DRAW_ENFORCE_LEVEL_ORDER` | `false` (default) or `true`; 116-prize lock before Thar is always enforced regardless |
 | `NOTIFICATIONS_DISABLED` | `false` (keep customer coupon SMS/WhatsApp active) |
 | `WINNER_NOTIFICATIONS_ENABLED` | `false` until winner SMS/WhatsApp dispatch is approved |
+| `WINNER_SMS_TEMPLATE_ID` | `1177179750642076885` (MsgClub "Dhan-BJ-Winners", sender DLMEVB); any other value refuses winner SMS |
+| `WINNER_PRIZE_COLLECTION_DATE` | Prize collection date as text, max 30 characters (e.g. `25 December 2026`); empty = winner SMS refused |
+| `WINNER_SMS_CONTACT_NUMBER` | Optional 10-digit fallback dealer number for shops without a valid `contact_no` |
 | `PERSISTENT_UPLOADS_DIR` | Persistent uploads path outside disposable web root (or blank for `../persistent_uploads`) |
 | `RAZORPAY_*`, `AISENSY_*`, `MSGCLUB_*` | Production gateway credentials & DLT templates |
 
