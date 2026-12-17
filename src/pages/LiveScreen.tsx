@@ -37,7 +37,7 @@ import ThankYouScreen from '../components/draw/ThankYouScreen';
 import DrawPasscodeScreen, { clearDrawOperatorSession, getDrawOperatorToken, lockDrawScreen } from '../components/draw/DrawPasscodeScreen';
 import { liveShowsThankYou, isThankYouPreview } from '../utils/thankYou';
 import { levelLabel } from '../utils/levelLabels';
-import { prizeVideoFor, isTharVideoSrc, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../utils/prizeVideos';
+import { prizeVideoFor, prizeVideoHasSound, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../utils/prizeVideos';
 import { sortWinnersForDisplay } from '../utils/prizeDisplayOrder';
 import '../styles/draw-tokens.css';
 import { maskMobile } from '../utils/maskMobile';
@@ -1011,7 +1011,7 @@ export default function LiveScreen() {
           <PrizeVideoBackdrop
             src={prizeVideoSrc}
             active={revealMode}
-            muted={isMuted || !isTharVideoSrc(prizeVideoSrc)}
+            muted={isMuted || !prizeVideoHasSound(prizeVideoSrc)}
             audioUnlockKey={videoAudioUnlockKey}
             onAudioBlocked={() => setAudioBlocked(true)}
             onAudioUnlocked={() => setAudioBlocked(false)}
@@ -1034,7 +1034,7 @@ export default function LiveScreen() {
               locationName={(spotlightWinner as any).reveal_location_name || null}
               headerRight={
                 <div className="flex items-center gap-2 pointer-events-auto">
-                  {audioBlocked && isTharVideoSrc(prizeVideoSrc) && (
+                  {audioBlocked && prizeVideoHasSound(prizeVideoSrc) && (
                     <button
                       type="button"
                       data-testid="live-video-enable-audio"
@@ -1265,7 +1265,7 @@ export default function LiveScreen() {
             <PrizeVideoBackdrop
               src={(isSpinning || isBatchCompleted) && !singleVideoDraw ? prizeVideoSrc : null}
               active={prizeVideoActive}
-              muted={isMuted || !isTharVideoSrc(prizeVideoSrc)}
+              muted={isMuted || !prizeVideoHasSound(prizeVideoSrc)}
               audioUnlockKey={videoAudioUnlockKey}
               onAudioBlocked={() => setAudioBlocked(true)}
               onAudioUnlocked={() => setAudioBlocked(false)}

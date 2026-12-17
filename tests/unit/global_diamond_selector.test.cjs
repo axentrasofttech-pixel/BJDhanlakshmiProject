@@ -218,9 +218,9 @@ async function runTests() {
   // ──────────────────────────────────────────────────────────
   console.log('\n--- Test 13: Draw Operations Untouched & Governed by Existing Rules ---');
   const serverContent = fs.readFileSync(path.join(__dirname, '../../server.ts'), 'utf-8');
-  const hasDrawExecute = serverContent.includes('/api/draw/execute');
-  const hasDrawBatch = serverContent.includes('/api/draw/batch');
-  assert(hasDrawExecute && hasDrawBatch, 'Draw execution endpoints (/api/draw/execute, /api/draw/batch) exist in server.ts');
+  const hasV2Batch = serverContent.includes('app.post("/api/draw/batch/create"') && serverContent.includes('app.post("/api/draw/batch/execute-complete"');
+  const legacyGone = !serverContent.includes('"/api/draw/execute"') && !serverContent.includes('"/api/draw/batch"');
+  assert(hasV2Batch && legacyGone, 'Only the V2-LOAN batch draw endpoints exist (legacy /api/draw/execute and /api/draw/batch removed)');
 
   // Verify that DiamondScopeContext does NOT touch draw algorithms or endpoints
   const contextContent = fs.readFileSync(

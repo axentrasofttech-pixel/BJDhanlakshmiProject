@@ -5,7 +5,11 @@ import { levelLabel } from './levelLabels';
  * THE ONE PLACE TO CONFIGURE THEM: add / change an entry below. A prize matches an entry by its id
  * first (`prizeIds`: the prizes table ids, shared by both Diamonds), then, as a backup, when its name
  * contains one of `names` (case-insensitive, e.g. "Mahindra THAR 4x4"). Files live in
- * public/assets/videos/ (served at /assets/videos/...).
+ * public/assets/videos/ (served at /assets/videos/...). `src` must be the EXACT file name on disk
+ * (lower-case `.mp4`): production runs on a case-sensitive Linux filesystem.
+ *
+ * Every prize video here plays WITH SOUND while it is on screen (see PrizeVideoBackdrop) and is
+ * paused + muted as soon as it is hidden (reveal over, or the browser tab in the background).
  */
 export interface PrizeVideoEntry {
   label: string;
@@ -17,8 +21,8 @@ export interface PrizeVideoEntry {
 }
 
 export const PRIZE_VIDEOS: PrizeVideoEntry[] = [
-  { label: 'Thar', src: '/assets/videos/thar.MP4', names: ['thar'], prizeIds: [42], revealLabel: 'GRAND PRIZE WINNER' },
-  { label: 'Alto', src: '/assets/videos/alto.MP4', names: ['alto'], prizeIds: [44] },
+  { label: 'Thar', src: '/assets/videos/thar.mp4', names: ['thar'], prizeIds: [42], revealLabel: 'GRAND PRIZE WINNER' },
+  { label: 'Alto', src: '/assets/videos/alto.mp4', names: ['alto'], prizeIds: [44] },
   { label: 'Honda Activa', src: '/assets/videos/activa.mp4', names: ['activa'], prizeIds: [70] },
 ];
 
@@ -37,9 +41,10 @@ export function prizeVideoFor(prizeName?: unknown, prizeId?: unknown): string | 
   return null;
 }
 
-/** True only for the Thar grand-prize video (keeps Alto, Activa, and other prize videos muted). */
-export function isTharVideoSrc(src?: string | null): boolean {
-  return /\/assets\/videos\/thar\.mp4$/i.test(String(src || '').trim());
+/** True for every configured prize video (Thar, Alto, Honda Activa): they play with their sound. */
+export function prizeVideoHasSound(src?: string | null): boolean {
+  const s = String(src || '').trim();
+  return Boolean(s) && PRIZE_VIDEOS.some((v) => v.src === s);
 }
 
 /** The first winner (in display order) whose prize has a video, with its video URL. */

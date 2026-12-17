@@ -232,8 +232,8 @@ async function runPhase3Tests() {
     assert(typeof jsonDraw.draw_date !== 'undefined', 'Draw date property is accessible');
 
     const serverCode = fs.readFileSync(path.join(__dirname, '../../server.ts'), 'utf-8');
-    assert(serverCode.includes('/api/draw/execute'), 'Draw execution (/api/draw/execute) remains intact');
-    assert(serverCode.includes('/api/draw/batch'), 'Batch draw (/api/draw/batch) remains intact');
+    assert(serverCode.includes('app.post("/api/draw/batch/execute-complete"'), 'V2-LOAN batch draw (/api/draw/batch/execute-complete) remains intact');
+    assert(!serverCode.includes('"/api/draw/execute"') && !serverCode.includes('"/api/draw/batch"'), 'Legacy /api/draw/execute and /api/draw/batch are removed');
   } catch (err) {
     assert(false, `Draw system invariance check failed: ${err.message}`);
   }

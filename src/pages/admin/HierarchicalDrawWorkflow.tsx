@@ -35,7 +35,7 @@ import PrizeVideoBackdrop from '../../components/draw/PrizeVideoBackdrop';
 import PrizeVideoReveal from '../../components/draw/PrizeVideoReveal';
 import ThankYouScreen from '../../components/draw/ThankYouScreen';
 import { operatorShowsThankYou, isThankYouPreview } from '../../utils/thankYou';
-import { firstVideoWinner, prizeVideoFor, isTharVideoSrc, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../../utils/prizeVideos';
+import { firstVideoWinner, prizeVideoFor, prizeVideoHasSound, prizeRevealLabel, revealScopeText, revealHierarchyText } from '../../utils/prizeVideos';
 import { sortByPrizeDisplay, sortWinnersForDisplay } from '../../utils/prizeDisplayOrder';
 import { levelLabel, levelPluralLabel } from '../../utils/levelLabels';
 import { isJwtExpired } from '../../utils/authSession';
@@ -2106,7 +2106,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       <PrizeVideoBackdrop
         src={prizeVideoSrc}
         active={prizeVideoActive}
-        muted={isMuted || !isTharVideoSrc(prizeVideoSrc)}
+        muted={isMuted || !prizeVideoHasSound(prizeVideoSrc)}
         audioUnlockKey={videoAudioUnlockKey}
         onAudioBlocked={() => setAudioBlocked(true)}
         onAudioUnlocked={() => setAudioBlocked(false)}

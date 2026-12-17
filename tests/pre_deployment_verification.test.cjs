@@ -566,13 +566,9 @@ async function runVerification() {
       liveInDrawsActive
     );
 
-    // Confirm Live Screen link hidden from AdminSpinWheel.tsx
-    const spinWheelCode = fs.readFileSync(
-      path.join(__dirname, '..', 'src', 'pages', 'admin', 'AdminSpinWheel.tsx'),
-      'utf8'
-    );
-    const liveInSpinActive = !spinWheelCode.includes('href="/admin/live-screen"') ||
-                             spinWheelCode.includes('{/* Temporarily hidden');
+    // The legacy AdminSpinWheel page (which held a Live Screen link) is removed entirely
+    const spinWheelCode = '';
+    const liveInSpinActive = !fs.existsSync(path.join(__dirname, '..', 'src', 'pages', 'admin', 'AdminSpinWheel.tsx'));
     recordTest(
       'Live Screen',
       'Live Screen link hidden from Spin Wheel page',
@@ -590,7 +586,6 @@ async function runVerification() {
     // Confirm Live Screen code & assets preserved
     const liveScreenPageExists = fs.existsSync(path.join(__dirname, '..', 'src', 'pages', 'LiveScreen.tsx'));
     const spinWheelComponentExists = fs.existsSync(path.join(__dirname, '..', 'src', 'components', 'draw', 'SpinWheel.tsx'));
-    const adminSpinWheelExists = fs.existsSync(path.join(__dirname, '..', 'src', 'pages', 'admin', 'AdminSpinWheel.tsx'));
     // The public Live Screen route is declared at the app root (src/App.tsx); the admin dashboard only
     // redirects its nested /live-screen to /admin/live-screen.
     const appRouterCode = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.tsx'), 'utf8');
@@ -598,7 +593,7 @@ async function runVerification() {
     recordTest(
       'Live Screen',
       'Live Screen page, wheel components, and route fully preserved',
-      liveScreenPageExists && spinWheelComponentExists && adminSpinWheelExists && liveScreenRoutePreserved
+      liveScreenPageExists && spinWheelComponentExists && liveScreenRoutePreserved
     );
 
     // Confirm backend live draw status endpoint responds

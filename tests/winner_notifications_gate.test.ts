@@ -96,8 +96,9 @@ async function main() {
     const server = fs.readFileSync('server.ts', 'utf8');
     check('T5: no Fidexon / legacy raw-IP sender / test-whatsapp route in server.ts',
       !/fidexon/i.test(server) && !/195\.201\.12\.47/.test(server) && !/\/api\/test-whatsapp/.test(server) && !/sendWhatsApp\(/.test(server));
-    const winnerSends = (server.match(/sendWinnerNotification\(/g) || []).length;
-    check('T5: legacy winner paths go through sendWinnerNotification', winnerSends >= 3, `${winnerSends} call sites`);
+    // The legacy winner paths (and their messages) were removed: winners come only from the V2-LOAN draw.
+    const legacyRoutes = ['/api/draw/execute"', '/api/draw/batch"', '/api/admin/generate-prize-winners', '/api/draw/preview/'].filter((r) => server.includes(r));
+    check('T5: legacy winner routes removed from server.ts', legacyRoutes.length === 0, legacyRoutes.join(','));
   } finally {
     await pool.query('DELETE FROM winner_notifications_pending WHERE template LIKE ?', [`${tag}%`]);
     await pool.end();

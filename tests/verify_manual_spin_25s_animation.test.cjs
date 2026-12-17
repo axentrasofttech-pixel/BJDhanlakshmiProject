@@ -125,7 +125,6 @@ async function runVerification() {
     console.log('\n--- SUITE 1: Code Verification & Architecture ---');
 
     const spinWheelCode = fs.readFileSync(path.join(__dirname, '../src/components/draw/SpinWheel.tsx'), 'utf8');
-    const adminSpinWheelCode = fs.readFileSync(path.join(__dirname, '../src/pages/admin/AdminSpinWheel.tsx'), 'utf8');
     const adminDrawsCode = fs.readFileSync(path.join(__dirname, '../src/pages/admin/AdminDrawsDashboard.tsx'), 'utf8');
     const liveScreenCode = fs.readFileSync(path.join(__dirname, '../src/pages/LiveScreen.tsx'), 'utf8');
     const serverCode = fs.readFileSync(path.join(__dirname, '../server.ts'), 'utf8');
@@ -167,9 +166,10 @@ async function runVerification() {
     const hasDisabledGuard = spinWheelCode.includes('disabled={disabled || internalSpinning || isPreparing}');
     recordTest('Component Contract', 'Button disabled during spin and preparation to prevent duplicate spins', hasDisabledGuard, 'Disabled guard verified');
 
-    // 1.6 Stationary on initial load in AdminSpinWheel
-    const adminSpinWheelStationary = adminSpinWheelCode.includes("isSpinning={phase === 'spinning'}") && adminSpinWheelCode.includes("const [phase, setPhase] = useState<'idle'");
-    recordTest('No Auto-Spin', 'AdminSpinWheel loads stationary with phase idle', adminSpinWheelStationary, 'Initial phase is idle');
+    // 1.6 The legacy single-prize spin page is gone (winners come only from the V2-LOAN draw)
+    const legacySpinPageGone = !fs.existsSync(path.join(__dirname, '../src/pages/admin/AdminSpinWheel.tsx'))
+      && !fs.existsSync(path.join(__dirname, '../src/pages/admin/AdminBatchDraw.tsx'));
+    recordTest('No Legacy Draw', 'Legacy AdminSpinWheel / AdminBatchDraw pages removed', legacySpinPageGone, 'files absent');
 
     // 1.7 Stationary on batch load in AdminDrawsDashboard
     const adminDrawsStationary = adminDrawsCode.includes('setIsSpinning(false); // Do not auto-spin') && adminDrawsCode.includes('handleTriggerBatchSpin');
@@ -187,13 +187,14 @@ async function runVerification() {
     // ========================================================================
     console.log('\n--- SUITE 2: Live API & Safeguard Integrity ---');
 
-    // 2.1 Preview Tier 1 Prize
-    const previewPrizeRes = await httpRequest({
-      path: '/api/draw/preview/42', // Thar Tier 1 prize or first available
-      method: 'GET',
-      headers: { 'Authorization': `Bearer ${adminToken}` }
+    // 2.1 The legacy winner route no longer exists (no draw outside the V2-LOAN batch draw)
+    const legacyExecuteRes = await httpRequest({
+      path: '/api/draw/execute',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: { prizeId: 42 }
     });
-    recordTest('API Safeguards', 'Preview endpoint returns valid segments without executing draw', previewPrizeRes.statusCode === 200 || previewPrizeRes.statusCode === 404, `Status: ${previewPrizeRes.statusCode}`);
+    recordTest('API Safeguards', 'Legacy /api/draw/execute route is gone (404)', legacyExecuteRes.statusCode === 404, `Status: ${legacyExecuteRes.statusCode}`);
 
     // 2.2 Trigger batch spin endpoint broadcasts BATCH_SPIN_TRIGGERED
     const spinSyncRes = await httpRequest({

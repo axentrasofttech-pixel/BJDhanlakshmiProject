@@ -297,7 +297,7 @@ async function runTests() {
     assert(drawSettingsRes.data && drawSettingsRes.data.draw_date !== undefined, "Draw date property is accessible");
 
     const drawExecRes = await request('/api/draw/execute', { method: 'POST' });
-    assert(drawExecRes.statusCode === 400 || drawExecRes.statusCode === 401, "Draw execution (/api/draw/execute) remains intact");
+    assert(drawExecRes.statusCode === 404, "Legacy /api/draw/execute is removed (404)");
 
     // ----------------------------------------------------
     // Suite 8: Database Integrity & Row Invariance

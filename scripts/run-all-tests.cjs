@@ -6,8 +6,6 @@
  * - Refuses to run if port 5002 is already in use (stop your dev server first): the suites
  *   need a server, so this runner starts its OWN on the test DB with every outbound message
  *   blocked (NOTIFICATIONS_DISABLED=true, WINNER_NOTIFICATIONS_ENABLED=false) and stops it at the end.
- * - Phase A: server with LEGACY_DRAW_ENABLED=false (production default) for all regular suites.
- * - Phase B: server restarted with LEGACY_DRAW_ENABLED=true for suites that also exercise legacy routes.
  * - Suites that load TypeScript sources run through tsx.
  * Logs: scratch/test_logs/<suite>.log (gitignored). Exit code 1 if any suite fails.
  */
@@ -27,8 +25,6 @@ const SUITE_TIMEOUT_MS = 240000;
 
 /** Suites that must run through tsx because they require() .ts sources. */
 const TSX_SUITES = new Set(['zsm_diamond_inventory_isolation.test.cjs', 'zsm_threshold_rules_regression.test.cjs', 'campaign_level_reset_all.test.cjs']);
-/** Suites whose checks include legacy draw routes (/api/draw/preview etc.). */
-const LEGACY_SUITES = new Set(['verify_manual_spin_25s_animation.test.cjs']);
 /** TypeScript integration suites (npm run test:draw-integrity); they need no HTTP server. */
 const TS_SUITES = [
   'tests/one_win_per_customer.test.ts',
@@ -91,15 +87,14 @@ function ping() {
   });
 }
 
-async function startServer(legacy) {
-  const logFile = path.join(LOG_DIR, `_server_${legacy ? 'legacy' : 'default'}.log`);
+async function startServer() {
+  const logFile = path.join(LOG_DIR, '_server_default.log');
   const out = fs.openSync(logFile, 'w');
   const env = {
     ...process.env,
     PORT: String(PORT),
     NOTIFICATIONS_DISABLED: 'true',
     WINNER_NOTIFICATIONS_ENABLED: 'false',
-    LEGACY_DRAW_ENABLED: legacy ? 'true' : 'false',
     DRAW_ENFORCE_LEVEL_ORDER: LEVEL_ORDER_FOR_TESTS,
     LOAN_NUMBER_PATTERN: process.env.LOAN_NUMBER_PATTERN || TEST_LOAN_PATTERN,
   };
@@ -173,23 +168,11 @@ async function main() {
   const results = [];
   let server = null;
   try {
-    const regular = all.filter((f) => !LEGACY_SUITES.has(f));
-    const legacy = all.filter((f) => LEGACY_SUITES.has(f));
-    if (regular.length) {
-      console.log(`Starting test server (LEGACY_DRAW_ENABLED=false) on :${PORT} ...`);
-      server = await startServer(false);
-      for (const f of regular) {
+    if (all.length) {
+      console.log(`Starting test server on :${PORT} ...`);
+      server = await startServer();
+      for (const f of all) {
         const res = runSuite(path.join('tests', f), TSX_SUITES.has(f) ? 'tsx' : 'node');
-        results.push(res); console.log(`${res.pass ? 'PASS' : 'FAIL'}  ${f}${res.error ? '  — ' + res.error : ''}`);
-      }
-      await stopServer(server); server = null;
-    }
-    if (legacy.length) {
-      console.log(`Starting test server (LEGACY_DRAW_ENABLED=true) on :${PORT} ...`);
-      server = await startServer(true);
-      for (const f of legacy) {
-        const res = runSuite(path.join('tests', f), TSX_SUITES.has(f) ? 'tsx' : 'node');
-        res.runner += ' +legacy';
         results.push(res); console.log(`${res.pass ? 'PASS' : 'FAIL'}  ${f}${res.error ? '  — ' + res.error : ''}`);
       }
       await stopServer(server); server = null;

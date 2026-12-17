@@ -124,14 +124,14 @@ unzip -o Dhanlakshmi_FINAL_DEPLOYMENT_LATEST.zip
 
 # Confirm critical build outputs & media assets exist
 ls -la dist/server.cjs dist/index.html .npmrc ecosystem.config.cjs
-ls -lh public/assets/videos/thar.MP4 public/assets/videos/alto.MP4 public/assets/videos/activa.mp4
-ls -lh dist/assets/videos/thar.MP4 dist/assets/videos/alto.MP4 dist/assets/videos/activa.mp4
+ls -lh public/assets/videos/thar.mp4 public/assets/videos/alto.mp4 public/assets/videos/activa.mp4
+ls -lh dist/assets/videos/thar.mp4 dist/assets/videos/alto.mp4 dist/assets/videos/activa.mp4
 
 # Install production Node.js dependencies (.npmrc supplies legacy-peer-deps=true)
 npm ci --omit=dev
 ```
 
-*(If rebuilding directly on the server instead of using the prebuilt `dist/`, install full dependencies with `npm ci`, verify `.env` or shell `VITE_*` flags, and run `NODE_ENV=production VITE_LEGACY_DRAW_ENABLED=false VITE_RESELLER_FEATURE_ENABLED=false npm run build`.)*
+*(If rebuilding directly on the server instead of using the prebuilt `dist/`, install full dependencies with `npm ci`, verify `.env` or shell `VITE_*` flags, and run `NODE_ENV=production VITE_RESELLER_FEATURE_ENABLED=false npm run build`.)*
 
 ---
 
@@ -152,7 +152,6 @@ Restore/preserve your live `/www/wwwroot/dhanlakshmimahaevents/.env` and verify 
 | `PAYMENT_ENCRYPTION_SECRET` | Strong 64+ char random secret (distinct from `JWT_SECRET`) |
 | `DRAW_OPERATOR_PASSCODE` | Secure operator passcode for `/admin/draws` and `/live-screen` (not `START123`) |
 | `ALLOW_TEST_COUPONS` | `false` |
-| `LEGACY_DRAW_ENABLED`, `VITE_LEGACY_DRAW_ENABLED` | `false` |
 | `RESELLER_FEATURE_ENABLED`, `VITE_RESELLER_FEATURE_ENABLED` | `false` |
 | `DRAW_BULK_RESET_ENABLED` | `false` during live event (`true` enables campaign-level reset buttons/API) |
 | `DRAW_ENFORCE_LEVEL_ORDER` | `false` (default) or `true`; 116-prize lock before Thar is always enforced regardless |
@@ -218,7 +217,7 @@ Verify every critical workflow after PM2 restart:
    - Verify Diamond Thar remains locked until both Diamonds complete all 116 regular MAIN prizes.
    - Verify the Draw Page layout matches the original design with matching left & right fast-scrolling vertical loan-number reels displaying distinct non-duplicate numbers.
    - Confirm Thar draws show unmasked `BR...` loan numbers in both reels while non-Thar draws stay masked.
-   - Confirm `/assets/videos/thar.MP4` and `/assets/videos/alto.MP4` return `200` and play only **after** the winner is declared and persisted.
+   - Confirm `/assets/videos/thar.mp4` and `/assets/videos/alto.mp4` return `200` and play only **after** the winner is declared and persisted.
 
 ---
 

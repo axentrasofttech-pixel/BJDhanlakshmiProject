@@ -171,14 +171,8 @@ function runTests() {
   const fs = require('fs');
   const path = require('path');
   const spinWheelFile = path.resolve(__dirname, '../../src/pages/admin/AdminSpinWheel.tsx');
-  const spinWheelContent = fs.readFileSync(spinWheelFile, 'utf8');
-
-  assert.strictEqual(spinWheelContent.includes('Force Unlock'), false, "AdminSpinWheel must NOT contain 'Force Unlock' button or text");
-  assert.strictEqual(spinWheelContent.includes('Reset Lock'), false, "AdminSpinWheel must NOT contain 'Reset Lock' button");
-  assert.strictEqual(spinWheelContent.includes('Reset Live Screen Lock'), false, "AdminSpinWheel must NOT contain 'Reset Live Screen Lock' button");
-  assert.strictEqual(spinWheelContent.includes('handleForceUnlock'), false, "AdminSpinWheel must NOT contain handleForceUnlock function");
-  assert.strictEqual(spinWheelContent.includes('/api/draw/force-unlock'), false, "AdminSpinWheel must NOT invoke /api/draw/force-unlock");
-  console.log("  ✓ Confirmed: Force Unlock, Reset Lock, and debug recovery buttons are completely removed from AdminSpinWheel UI!");
+  assert.strictEqual(fs.existsSync(spinWheelFile), false, "The legacy AdminSpinWheel page (and any debug buttons on it) is removed");
+  console.log("  ✓ Confirmed: the legacy AdminSpinWheel page with its debug buttons is removed!");
 
   console.log("\n=======================================================");
   console.log("ALL 8 LUCKY DRAW WHEEL SYNCHRONIZATION TESTS PASSED!");

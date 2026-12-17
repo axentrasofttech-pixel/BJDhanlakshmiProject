@@ -6,14 +6,17 @@ import { useAudioUnlock } from '../../hooks/useAudioUnlock';
  *
  * Mount it as soon as the spin starts (`active` false): the video loads hidden, so it is ready at the
  * reveal. When `active` turns true it fades in and plays: looped, inline, and muted by default
- * (unless the caller passes `muted={false}`, e.g. for Thar reveal audio). If unmuted playback is
- * blocked by browser autoplay rules, it immediately falls back to muted playback and unlocks audio
- * on the next user gesture so video never stalls. A dark overlay keeps winner details readable on top.
+ * (the draw screens pass `muted={false}` for the prize videos, which play with their sound).
+ * Sound plays ONLY while the video is on screen: when `active` turns false or the browser tab is
+ * hidden, the video is paused and muted at once; it resumes when it is shown again. If unmuted
+ * playback is blocked by browser autoplay rules, it immediately falls back to muted playback and
+ * unlocks audio on the next user gesture so video never stalls. A dark overlay keeps winner details
+ * readable on top.
  */
 export interface PrizeVideoBackdropProps {
   src: string | null;
   active: boolean;
-  /** Default true so non-Thar prize videos stay muted; set false for Thar reveal audio when unmuted. */
+  /** Default true (silent); the draw screens pass false so the prize video plays with its sound. */
   muted?: boolean;
   /** Incremented by the parent when audio is explicitly unlocked/unmuted via user gesture. */
   audioUnlockKey?: number;
@@ -70,6 +73,19 @@ function useWatermarkPatch(video: HTMLVideoElement | null, enabled: boolean) {
   return patch;
 }
 
+/** False while the browser tab is in the background (true during server rendering). */
+function usePageVisible(): boolean {
+  const read = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+  const [visible, setVisible] = useState<boolean>(read);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onChange = () => setVisible(read());
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, []);
+  return visible;
+}
+
 function applyMuteState(v: HTMLVideoElement, shouldMute: boolean) {
   v.defaultMuted = shouldMute;
   v.muted = shouldMute;
@@ -89,6 +105,9 @@ export default function PrizeVideoBackdrop({
   onFailed,
 }: PrizeVideoBackdropProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const pageVisible = usePageVisible();
+  /** On screen: the caller shows it AND the tab is visible. Playback and sound follow this. */
+  const showing = active && pageVisible;
   const [failed, setFailed] = useState(false);
   const [videoAudioBlocked, setVideoAudioBlocked] = useState(false);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
@@ -105,7 +124,7 @@ export default function PrizeVideoBackdrop({
 
   const startPlayback = useCallback(
     (v: HTMLVideoElement, allowMutedFallback: boolean) => {
-      const wantAudio = active && !muted && !failed;
+      const wantAudio = showing && !muted && !failed;
       applyMuteState(v, !wantAudio);
       const p = v.play();
       if (!p || typeof p.then !== 'function') {
@@ -129,13 +148,13 @@ export default function PrizeVideoBackdrop({
         }
       });
     },
-    [active, muted, failed]
+    [showing, muted, failed]
   );
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v || failed) return;
-    if (!active) {
+    if (!showing) {
       v.pause();
       applyMuteState(v, true);
       setVideoAudioBlocked(false);
@@ -148,17 +167,17 @@ export default function PrizeVideoBackdrop({
       return;
     }
     startPlayback(v, true);
-  }, [active, muted, src, failed, audioUnlockKey, startPlayback]);
+  }, [showing, muted, src, failed, audioUnlockKey, startPlayback]);
 
   // Synchronous user-gesture retry when browser autoplay blocked unmuted video audio
-  useAudioUnlock(videoAudioBlocked && active && !muted && !failed, () => {
+  useAudioUnlock(videoAudioBlocked && showing && !muted && !failed, () => {
     const v = videoRef.current;
     if (v) startPlayback(v, true);
   });
 
   if (!src || failed) return null;
 
-  const effectiveDomMuted = muted || !active || videoAudioBlocked;
+  const effectiveDomMuted = muted || !showing || videoAudioBlocked;
 
   return (
     <div
@@ -180,7 +199,7 @@ export default function PrizeVideoBackdrop({
         muted={effectiveDomMuted}
         loop
         playsInline
-        autoPlay={active}
+        autoPlay={showing}
         preload="auto"
         className="w-full h-full object-cover"
         onError={() => {
@@ -189,7 +208,7 @@ export default function PrizeVideoBackdrop({
         }}
         onCanPlay={(e) => {
           // slow network: the reveal came before enough data; start as soon as it can play
-          if (active && e.currentTarget.paused) startPlayback(e.currentTarget, true);
+          if (showing && e.currentTarget.paused) startPlayback(e.currentTarget, true);
         }}
       />
       <div

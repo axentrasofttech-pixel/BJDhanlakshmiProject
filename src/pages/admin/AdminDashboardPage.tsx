@@ -64,8 +64,6 @@ import AdminOverview from './AdminOverview';
 
 import { AdminDrawsDashboard } from './AdminDrawsDashboard';
 import { AdminDrawRevertPage } from './AdminDrawRevertPage';
-import { AdminSpinWheel } from './AdminSpinWheel';
-import { AdminBatchDraw } from './AdminBatchDraw';
 import LiveScreen from '../LiveScreen';
 import { AdminPrizes } from './AdminPrizes';
 import { PrizeWinners } from './PrizeWinners';
@@ -82,7 +80,7 @@ import { SystemSettingsTab } from './SystemSettingsTab';
 import { useSystemSettings } from '../../context/SystemSettingsContext';
 import SearchableSelect from '../../components/SearchableSelect';
 import { useTransliteration, matchSearch } from '../../hooks/useTransliteration';
-import { RESELLER_FEATURE_ENABLED, LEGACY_DRAW_ENABLED } from '../../config/features';
+import { RESELLER_FEATURE_ENABLED } from '../../config/features';
 import { DiamondScopeProvider } from '../../context/DiamondScopeContext';
 import GlobalDiamondSelector from '../../components/admin/GlobalDiamondSelector';
 
@@ -206,24 +204,9 @@ export default function AdminDashboardPage() {
     { name: t('adminDashboard.navGallery'), path: '/admin/gallery', icon: Award }
   ];
 
-  const [legacyDrawEnabled, setLegacyDrawEnabled] = useState<boolean>(LEGACY_DRAW_ENABLED);
-
-  useEffect(() => {
-    fetch('/api/system-status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && typeof data.legacy_draw_enabled === 'boolean') {
-          setLegacyDrawEnabled(LEGACY_DRAW_ENABLED || data.legacy_draw_enabled);
-        }
-      })
-      .catch(() => { });
-  }, []);
-
   const resellerNavPaths = ['/admin/resellers', '/admin/reseller-payments', '/admin/commissions', '/admin/commission-generation'];
-  const legacyDrawNavPaths = ['/admin/draws/spin', '/admin/draws/batch'];
   const navItems = rawNavItems.filter((item) => {
     if (!RESELLER_FEATURE_ENABLED && resellerNavPaths.includes(item.path)) return false;
-    if (!legacyDrawEnabled && legacyDrawNavPaths.some((p) => item.path.startsWith(p))) return false;
     return true;
   });
 
@@ -446,8 +429,8 @@ export default function AdminDashboardPage() {
               <Route path="/retailers/*" element={<AdminRetailers />} />
               <Route path="/draws" element={<AdminDrawsDashboard />} />
               <Route path="/draw-revert" element={<AdminDrawRevertPage />} />
-              <Route path="/draws/spin/:prizeId" element={legacyDrawEnabled ? <AdminSpinWheel /> : <Navigate to="/admin/draws" replace />} />
-              <Route path="/draws/batch/:prizeId" element={legacyDrawEnabled ? <AdminBatchDraw /> : <Navigate to="/admin/draws" replace />} />
+              <Route path="/draws/spin/:prizeId" element={<Navigate to="/admin/draws" replace />} />
+              <Route path="/draws/batch/:prizeId" element={<Navigate to="/admin/draws" replace />} />
               <Route path="/live-screen" element={<Navigate to="/admin/live-screen" replace />} />
               <Route path="/coupons/*" element={<AdminCoupons />} />
               <Route path="/customers" element={<AdminCustomers />} />

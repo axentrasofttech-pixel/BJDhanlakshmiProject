@@ -92,7 +92,6 @@ Fill in every `<placeholder>`. Copy unchanged values (DB connection, Razorpay, A
 MSGClub, `PERSISTENT_UPLOADS_DIR`) from `~/env_backup_<TS>`. Then check:
 
 * `NODE_ENV=production`, `APP_ENV=production`, `ALLOW_TEST_COUPONS=false`
-* `LEGACY_DRAW_ENABLED=false`, `VITE_LEGACY_DRAW_ENABLED=false`
 * `WINNER_NOTIFICATIONS_ENABLED=false`
 * `NOTIFICATIONS_DISABLED=false`. Coupon SMS/WhatsApp to customers must keep working;
   `true` stops **all** customer messages.

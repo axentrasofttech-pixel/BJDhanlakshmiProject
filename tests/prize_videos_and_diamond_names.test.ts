@@ -3,7 +3,7 @@
  *
  * Run: npx tsx tests/prize_videos_and_diamond_names.test.ts
  *
- * A. Video mapping (src/utils/prizeVideos.ts): Thar -> thar.MP4, Alto -> alto.MP4, Honda Activa ->
+ * A. Video mapping (src/utils/prizeVideos.ts): Thar -> thar.mp4, Alto -> alto.mp4, Honda Activa ->
  *    activa.mp4 (by name, id as fallback), nothing for other prizes; the files are served from
  *    public/assets/videos/ and the odd-named originals are gone from public/.
  * B. Render: the winners-screen video layer renders a muted / looped / inline / autoplay <video> for
@@ -19,7 +19,7 @@ import path from 'path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import mysql from 'mysql2/promise';
-import { PRIZE_VIDEOS, prizeVideoFor, isTharVideoSrc, firstVideoWinner } from '../src/utils/prizeVideos';
+import { PRIZE_VIDEOS, prizeVideoFor, prizeVideoHasSound, firstVideoWinner } from '../src/utils/prizeVideos';
 import PrizeVideoBackdrop from '../src/components/draw/PrizeVideoBackdrop';
 import { diamondDisplayName, titleCaseName } from '../src/utils/diamondName';
 import { getDrawScopes, getActiveZsms, previewDrawScope } from '../src/server/luckyDrawService';
@@ -38,19 +38,19 @@ const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 function partA() {
   console.log('A. prize -> video mapping');
   const cases: [string, number | null, string | null][] = [
-    ['Mahindra Thar 4×4', null, '/assets/videos/thar.MP4'],
-    ['Thar', 42, '/assets/videos/thar.MP4'],
-    ['MAHINDRA THAR', null, '/assets/videos/thar.MP4'],
-    ['Maruti Alto K10', null, '/assets/videos/alto.MP4'],
-    ['Maruti Alto Car', 44, '/assets/videos/alto.MP4'],
+    ['Mahindra Thar 4×4', null, '/assets/videos/thar.mp4'],
+    ['Thar', 42, '/assets/videos/thar.mp4'],
+    ['MAHINDRA THAR', null, '/assets/videos/thar.mp4'],
+    ['Maruti Alto K10', null, '/assets/videos/alto.mp4'],
+    ['Maruti Alto Car', 44, '/assets/videos/alto.mp4'],
     ['Honda Activa', 70, '/assets/videos/activa.mp4'],
     ['Honda Activa 6G', null, '/assets/videos/activa.mp4'],
     ['Gold Coin', 12, null],
     ['Wall Clock', null, null],
     ['Mobile', null, null],
     ['Smart TV', null, null],
-    ['Altogether Mixer', null, '/assets/videos/alto.MP4'], // name backup: case-insensitive "contains"
-    ['Lucky Prize', 42, '/assets/videos/thar.MP4'], // prize id first, whatever the name
+    ['Altogether Mixer', null, '/assets/videos/alto.mp4'], // name backup: case-insensitive "contains"
+    ['Lucky Prize', 42, '/assets/videos/thar.mp4'], // prize id first, whatever the name
     ['Thar', 70, '/assets/videos/activa.mp4'], // id wins over the name
     ['', null, null],
   ];
@@ -58,7 +58,7 @@ function partA() {
     const got = prizeVideoFor(name, id);
     check(got === want, `"${name}"${id ? ` (#${id})` : ''} -> ${want ?? 'no video'}`, String(got));
   }
-  check(prizeVideoFor('', 42) === '/assets/videos/thar.MP4' && prizeVideoFor(null, 44) === '/assets/videos/alto.MP4' && prizeVideoFor(undefined, 70) === '/assets/videos/activa.mp4',
+  check(prizeVideoFor('', 42) === '/assets/videos/thar.mp4' && prizeVideoFor(null, 44) === '/assets/videos/alto.mp4' && prizeVideoFor(undefined, 70) === '/assets/videos/activa.mp4',
     'prize id fallback when the name is missing');
   const fw = firstVideoWinner([{ prize_name: 'Wall Clock' }, { prize_name: 'Honda Activa' }, { prize_name: 'Thar' }]);
   check(fw?.src === '/assets/videos/activa.mp4' && fw.winner.prize_name === 'Honda Activa', 'firstVideoWinner: first winner (display order) with a video');
@@ -77,31 +77,27 @@ function partB() {
   console.log('B. winners-screen video layer');
   const winnerScreen = (prize: string, active = true) =>
     renderToStaticMarkup(React.createElement(PrizeVideoBackdrop, { src: prizeVideoFor(prize), active }));
-  for (const [prize, file] of [['Mahindra Thar 4×4', 'thar.MP4'], ['Maruti Alto K10', 'alto.MP4'], ['Honda Activa', 'activa.mp4']]) {
+  for (const [prize, file] of [['Mahindra Thar 4×4', 'thar.mp4'], ['Maruti Alto K10', 'alto.mp4'], ['Honda Activa', 'activa.mp4']]) {
     const html = winnerScreen(prize);
     check(/<video\b/.test(html) && html.includes(`/assets/videos/${file}`), `${prize}: renders a <video> (${file})`);
     check(/\bmuted\b/.test(html) && /\bloop\b/.test(html) && /playsInline|playsinline/.test(html) && /autoPlay|autoplay/.test(html) && /preload="auto"/.test(html),
       `${prize}: muted, looped, inline, autoplay, preloaded`);
     check(/data-active="true"/.test(html) && /opacity:1/.test(html), `${prize}: visible at the reveal`);
   }
-  // Thar audio opt-in: unmuted only when muted={false} is passed for Thar video; Alto & Activa stay muted
-  const tharUnmuted = renderToStaticMarkup(React.createElement(PrizeVideoBackdrop, {
-    src: prizeVideoFor('Mahindra Thar 4×4'),
-    active: true,
-    muted: false,
-  }));
-  check(isTharVideoSrc('/assets/videos/thar.MP4') && !isTharVideoSrc('/assets/videos/alto.MP4') && !isTharVideoSrc('/assets/videos/activa.mp4'),
-    'isTharVideoSrc matches thar.MP4 only (Alto & Activa unaffected)');
-  const tharVideoTag = tharUnmuted.match(/<video\b[^>]*>/)?.[0] || '';
-  check(Boolean(tharVideoTag) && !/\bmuted\b/.test(tharVideoTag) && /data-audio-muted="false"/.test(tharUnmuted),
-    'Thar reveal renders unmuted when muted={false}');
-  const altoStillMuted = renderToStaticMarkup(React.createElement(PrizeVideoBackdrop, {
-    src: prizeVideoFor('Maruti Alto K10'),
-    active: true,
-    muted: !isTharVideoSrc(prizeVideoFor('Maruti Alto K10')),
-  }));
-  check(/\bmuted\b/.test(altoStillMuted) && /data-audio-muted="true"/.test(altoStillMuted),
-    'Alto stays muted even in audio-enabled reveal wrapper');
+  // Reveal audio: Thar, Alto and Activa all play with sound (muted only when
+  // the caller passes muted, or while the reveal is hidden / the tab is in the background)
+  check(prizeVideoHasSound('/assets/videos/thar.mp4') && prizeVideoHasSound('/assets/videos/alto.mp4') && prizeVideoHasSound('/assets/videos/activa.mp4'),
+    'prizeVideoHasSound is true for thar.mp4, alto.mp4 and activa.mp4');
+  check(!prizeVideoHasSound('') && !prizeVideoHasSound(null) && !prizeVideoHasSound('/assets/videos/thar.MP4'),
+    'prizeVideoHasSound is false for empty / unknown file names');
+  for (const prize of ['Mahindra Thar 4×4', 'Maruti Alto K10', 'Honda Activa']) {
+    const src = prizeVideoFor(prize);
+    const html = renderToStaticMarkup(React.createElement(PrizeVideoBackdrop, { src, active: true, muted: !prizeVideoHasSound(src) }));
+    const tag = html.match(/<video\b[^>]*>/)?.[0] || '';
+    check(Boolean(tag) && !/\bmuted\b/.test(tag) && /data-audio-muted="false"/.test(html), `${prize}: visible reveal renders unmuted`);
+    const hiddenHtml = renderToStaticMarkup(React.createElement(PrizeVideoBackdrop, { src, active: false, muted: false }));
+    check(/\bmuted\b/.test(hiddenHtml.match(/<video\b[^>]*>/)?.[0] || '') && /data-audio-muted="true"/.test(hiddenHtml), `${prize}: hidden reveal stays muted`);
+  }
   for (const prize of ['Gold Coin', 'Wall Clock', 'Mobile', 'Smart TV', '']) {
     check(!/<video\b/.test(winnerScreen(prize)), `"${prize || '(none)'}": no <video>`);
   }
