@@ -53,6 +53,7 @@ import { AdminExcelExportButton } from '../../components/admin/AdminExcelExportB
 import { formatISTDateTime } from '../../utils/timezone';
 import { diamondDisplayName } from '../../utils/diamondName';
 import { countNoun } from '../../utils/plural';
+import { useDrawsLocked, isDrawsLockedResponse, DRAWS_LOCKED_UI_MESSAGE } from '../../hooks/useDrawsLocked';
 
 export type DrawLevel = 'BSM' | 'ASM' | 'RSM' | 'ZSM';
 
@@ -397,6 +398,9 @@ export function AdminDrawsDashboard() {
   const [selectedPrizesScopeId, setSelectedPrizesScopeId] = useState<number | null>(null);
   const [bsmSelectedConditionIndex, setBsmSelectedConditionIndex] = useState<number>(0);
 
+  // DRAW LOCK (DB-only, server answers 423): the revert action is disabled while locked
+  const { drawsLocked, refreshDrawsLocked } = useDrawsLocked();
+
   // Revert Draw Modal State
   const [revertModalOpen, setRevertModalOpen] = useState<boolean>(false);
   const [batchToRevert, setBatchToRevert] = useState<any | null>(null);
@@ -713,6 +717,7 @@ export function AdminDrawsDashboard() {
         fetchScopes();
         fetchHistory();
       } else {
+        if (isDrawsLockedResponse(res.status, data)) refreshDrawsLocked();
         setRevertError(data.message || 'Failed to revert draw batch.');
       }
     } catch (err: any) {
@@ -1939,6 +1944,13 @@ export function AdminDrawsDashboard() {
             </span>
           </label>
 
+          {drawsLocked && (
+            <div data-testid="draws-locked-banner" role="alert" className="flex items-center gap-2 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>{DRAWS_LOCKED_UI_MESSAGE}</span>
+            </div>
+          )}
+
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-3 pt-2">
             <button
@@ -1951,7 +1963,7 @@ export function AdminDrawsDashboard() {
 
             <button
               onClick={handleExecuteRevert}
-              disabled={!revertConfirmed || reverting}
+              disabled={!revertConfirmed || reverting || Boolean(drawsLocked)}
               className="ld-btn-danger-solid"
             >
               {reverting ? (

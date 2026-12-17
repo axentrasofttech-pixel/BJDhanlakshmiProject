@@ -232,6 +232,30 @@ import {
   adjustRevenueAmount,
   OPERATIONS_PAUSED_ERROR_MESSAGE
 } from "./src/server/systemSettingsService";
+import {
+  DRAWS_LOCKED_CODE,
+  DRAWS_LOCKED_HTTP_STATUS,
+  DRAWS_LOCKED_MESSAGE,
+  isDrawsLockedError,
+  readDrawsLocked,
+} from "./src/server/drawLock";
+
+/**
+ * DRAW LOCK (system_settings.draws_locked, DB-only): answers HTTP 423 when a draw or revert was refused
+ * because draws are locked. Returns false for any other error (the route's own handling applies).
+ */
+function respondIfDrawsLocked(res: any, err: any): boolean {
+  if (!isDrawsLockedError(err)) return false;
+  const reverted = Array.isArray(err?.revertedBatches) ? err.revertedBatches : [];
+  res.status(DRAWS_LOCKED_HTTP_STATUS).json({
+    success: false,
+    code: DRAWS_LOCKED_CODE,
+    draws_locked: true,
+    message: reverted.length ? String(err.message || DRAWS_LOCKED_MESSAGE) : DRAWS_LOCKED_MESSAGE,
+    ...(reverted.length ? { partial: true, revertedBatches: reverted } : {}),
+  });
+  return true;
+}
 
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || 'rzp_test_mock_key';
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'rzp_test_mock_secret';
@@ -1475,6 +1499,20 @@ async function startServer() {
     });
   });
 
+  // DRAW LOCK status (read-only; the lock can only be changed in the database). Read fresh from the DB on
+  // every call (no cache) so the draw workflow and revert pages show a DB change without a restart.
+  app.get("/api/draw/lock-status", async (_req, res) => {
+    try {
+      const drawsLocked = await readDrawsLocked(pool);
+      res.set('Cache-Control', 'no-store');
+      res.json({ success: true, draws_locked: drawsLocked, message: drawsLocked ? DRAWS_LOCKED_MESSAGE : '' });
+    } catch (err: any) {
+      console.error("GET /api/draw/lock-status error:", err);
+      // Fail closed: the UI shows the draws as locked when the lock cannot be read
+      res.status(500).json({ success: false, draws_locked: true, message: 'Could not read the draw lock.' });
+    }
+  });
+
   // Get Current Live Draw State for live-screen & operator draw sync on refresh / reconnect (phones masked)
   app.get("/api/draw/live-state", authenticateDrawWorkflowToken, (_req, res) => {
     expireLiveLockIfStale();
@@ -1791,6 +1829,7 @@ async function startServer() {
       res.json(result);
     } catch (err: any) {
       console.error("POST /api/draw/batch/create error:", err);
+      if (respondIfDrawsLocked(res, err)) return;
       const statusCode = String(err?.message || '').startsWith('Progression Blocked:') ? 403 : 400;
       res.status(statusCode).json({ success: false, message: err.message || "Failed to create draw batch" });
     }
@@ -1853,6 +1892,7 @@ async function startServer() {
       res.json(result);
     } catch (err: any) {
       console.error("POST /api/draw/batch/execute-complete error:", err);
+      if (respondIfDrawsLocked(res, err)) return;
       res.status(400).json({ success: false, message: err.message || "Failed to execute complete draw batch" });
     }
   });
@@ -2293,6 +2333,7 @@ async function startServer() {
       res.json(result);
     } catch (err: any) {
       console.error("POST /api/draw/batch/revert error:", err);
+      if (respondIfDrawsLocked(res, err)) return;
       const status = (err.message && (err.message.includes('not found') || err.message.includes('already reverted') || err.message.includes('does not exist'))) ? 404 : 400;
       res.status(status).json({ success: false, message: err.message || "Failed to revert draw batch" });
     }
@@ -2404,6 +2445,7 @@ async function startServer() {
         return res.json(result);
       } catch (err: any) {
         console.error("POST /api/admin/draw-revert/execute (LEVEL_RESET_ALL) error:", err);
+        if (respondIfDrawsLocked(res, err)) return;
         const msg = String(err?.message || 'Failed to execute level reset');
         return res.status(msg.startsWith('Nothing to revert') ? 409 : 400).json({ success: false, partial: false, message: `${msg} Nothing was reverted.` });
       }
@@ -2442,6 +2484,7 @@ async function startServer() {
       res.json(result);
     } catch (err: any) {
       console.error("POST /api/admin/draw-revert/execute error:", err);
+      if (respondIfDrawsLocked(res, err)) return;
       const msg = String(err?.message || 'Failed to execute revert');
       const code = msg.includes('Protected') ? 403 : msg.includes('not found') ? 404 : 400;
       res.status(code).json({
@@ -2714,6 +2757,7 @@ async function startServer() {
       res.json(result);
     } catch (err: any) {
       console.error("POST /api/draw/workflow/execute-draw error:", err);
+      if (respondIfDrawsLocked(res, err)) return;
       res.status(400).json({ success: false, message: err.message || "Failed to execute workflow draw" });
     }
   });

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { levelLabel } from '../../utils/levelLabels';
+import { useDrawsLocked, isDrawsLockedResponse } from '../../hooks/useDrawsLocked';
 
 /**
  * Draw Revert page: one button per level ("Revert ALL <level> draws"). Each button reverts only its own
@@ -8,6 +9,8 @@ import { levelLabel } from '../../utils/levelLabels';
  * existing campaign-wide level reset (operationType LEVEL_RESET_ALL: winners -> revert history, batch
  * REVERTED, prize stock restored, audit log, under the global draw lock). Super admin only; the server
  * refuses it unless DRAW_BULK_RESET_ENABLED=true, and then the buttons are shown disabled.
+ * DRAW LOCK (system_settings.draws_locked, DB-only): while locked the server answers 423 and this page
+ * shows a banner and disables every Revert button.
  */
 
 type DrawLevel = 'BSM' | 'ASM' | 'RSM' | 'ZSM';
@@ -44,6 +47,7 @@ export function AdminDrawRevertPage() {
   const [executing, setExecuting] = useState(false);
   const [actionError, setActionError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const { drawsLocked, refreshDrawsLocked } = useDrawsLocked();
 
   const authHeaders = useCallback((): Record<string, string> => {
     const token = getAdminToken();
@@ -104,6 +108,7 @@ export function AdminDrawRevertPage() {
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (isDrawsLockedResponse(res.status, data)) refreshDrawsLocked();
       if (!res.ok || !data.success) throw new Error(data.message || 'The revert failed. Nothing was reverted.');
       const draws = Number(data.revertedCount || 0);
       const winners = Number(data.totalWinnersReverted || 0);
@@ -144,6 +149,17 @@ export function AdminDrawRevertPage() {
           Refresh
         </button>
       </div>
+
+      {drawsLocked && (
+        <div
+          data-testid="draws-locked-banner"
+          role="alert"
+          className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold flex items-center gap-2"
+        >
+          <Lock className="w-4 h-4 shrink-0" />
+          <span>Draws are locked. Reverting is not possible. Contact the administrator.</span>
+        </div>
+      )}
 
       {forbidden && (
         <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold flex items-center gap-2">
@@ -195,7 +211,7 @@ export function AdminDrawRevertPage() {
           const b = buttonFor(lv);
           const draws = b?.batchesToRevert ?? 0;
           const winners = b?.winnersToRevert ?? 0;
-          const disabled = forbidden || !enabled || !b || draws === 0 || executing;
+          const disabled = forbidden || !enabled || Boolean(drawsLocked) || !b || draws === 0 || executing;
           return (
             <div key={lv} className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 flex flex-col gap-3">
               <button
@@ -266,7 +282,7 @@ export function AdminDrawRevertPage() {
                 id="revert-confirm-btn"
                 type="button"
                 onClick={runRevert}
-                disabled={executing}
+                disabled={executing || Boolean(drawsLocked)}
                 className="px-5 py-2.5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
                 <RotateCcw className={`w-4 h-4 ${executing ? 'animate-spin' : ''}`} />

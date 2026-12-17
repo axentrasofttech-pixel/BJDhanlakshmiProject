@@ -7,6 +7,8 @@
  *   need a server, so this runner starts its OWN on the test DB with every outbound message
  *   blocked (NOTIFICATIONS_DISABLED=true, WINNER_NOTIFICATIONS_ENABLED=false) and stops it at the end.
  * - Suites that load TypeScript sources run through tsx.
+ * - DRAW LOCK: the suites draw and revert, so the runner sets system_settings.draws_locked = '0' on the
+ *   test DB for the run and puts the previous state back at the end (also when the row was missing).
  * Logs: scratch/test_logs/<suite>.log (gitignored). Exit code 1 if any suite fails.
  */
 const { spawn, spawnSync } = require('child_process');
@@ -155,6 +157,24 @@ function runSuite(file, runner) {
   return { name, runner, pass, secs: Math.round((Date.now() - started) / 1000), error: pass ? '' : (timedOut ? 'TIMEOUT' : firstError(text) || `exit code ${r.status}`) };
 }
 
+/** Test DB only (readEnvDbUrl ran first). Returns the previous value, or null when the row was missing. */
+async function setTestDrawLock(value) {
+  const mysql = require('mysql2/promise');
+  const conn = await mysql.createConnection(String(process.env.DATABASE_URL).replace(/^"|"$/g, '').replace('@localhost:', '@127.0.0.1:'));
+  try {
+    const [rows] = await conn.query("SELECT setting_value FROM system_settings WHERE setting_key = 'draws_locked'");
+    const prev = rows.length ? String(rows[0].setting_value) : null;
+    if (value === null) await conn.query("DELETE FROM system_settings WHERE setting_key = 'draws_locked'");
+    else await conn.query(
+      "INSERT INTO system_settings (setting_key, setting_value) VALUES ('draws_locked', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)",
+      [value]
+    );
+    return prev;
+  } finally {
+    await conn.end();
+  }
+}
+
 async function main() {
   readEnvDbUrl();
   fs.mkdirSync(LOG_DIR, { recursive: true });
@@ -167,6 +187,8 @@ async function main() {
     .filter((f) => !only.length || only.some((o) => f.includes(o)));
   const results = [];
   let server = null;
+  const prevDrawLock = await setTestDrawLock('0');
+  console.log(`Draw lock on the test DB: ${prevDrawLock === null ? '(no row)' : prevDrawLock} -> 0 for this run`);
   try {
     if (all.length) {
       console.log(`Starting test server on :${PORT} ...`);
@@ -185,6 +207,7 @@ async function main() {
     }
   } finally {
     await stopServer(server);
+    await setTestDrawLock(prevDrawLock).catch((e) => console.error('Could not restore the draw lock:', e.message));
   }
 
   const passed = results.filter((r) => r.pass).length;

@@ -41,6 +41,7 @@ import { levelLabel, levelPluralLabel } from '../../utils/levelLabels';
 import { isJwtExpired } from '../../utils/authSession';
 import DrawPasscodeScreen, { clearDrawOperatorSession, getAdminSessionJwt, getDrawOperatorToken, lockDrawScreen } from '../../components/draw/DrawPasscodeScreen';
 import { countNoun } from '../../utils/plural';
+import { useDrawsLocked, isDrawsLockedResponse, DRAWS_LOCKED_UI_MESSAGE } from '../../hooks/useDrawsLocked';
 
 export type DrawLevel = 'BSM' | 'ASM' | 'RSM' | 'ZSM';
 
@@ -391,6 +392,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
   const [statusRefreshFailed, setStatusRefreshFailed] = useState<boolean>(false);
   const statusRequestSeqRef = useRef<number>(0);
   const [errorMessage, setErrorMessage] = useState<string>('');
+  // DRAW LOCK (DB-only, server answers 423): banner + START disabled for a NEW draw; resume stays allowed
+  const { drawsLocked, refreshDrawsLocked } = useDrawsLocked();
 
   // --- POPUP & SELECTION STATE ---
   const [showLocationPopup, setShowLocationPopup] = useState<boolean>(false);
@@ -1504,6 +1507,7 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
       });
       const batchData = await batchRes.json();
       if (!stillWanted()) return; // another request of this START already answered
+      if (isDrawsLockedResponse(batchRes.status, batchData)) refreshDrawsLocked();
       if (!batchRes.ok || !batchData.success) {
         throw new Error(batchData.message || `Could not prepare the ${drawKindLabel(targetLevel, targetSubDraw)} draw.`);
       }
@@ -1985,6 +1989,8 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
     ? ''
     : isRemoteDrawRunning
       ? `Draw in progress — ${activeRemoteDraw?.scopeName || 'another draw'}`
+      : drawsLocked && !selectedIsResume
+        ? DRAWS_LOCKED_UI_MESSAGE
       : selectedItem?.is_completed && !selectedItem?.active_batch
         ? 'Already drawn.'
         : statusRefreshing
@@ -2479,6 +2485,17 @@ export default function HierarchicalDrawWorkflow(_props: HierarchicalDrawWorkflo
               >
                 <X className="w-5 h-5" />
               </button>
+            )}
+
+            {/* DRAW LOCK banner (the lock is changed in the database only) */}
+            {drawsLocked && (
+              <div data-testid="draws-locked-banner" role="alert" className="dl-alert dl-alert-warning mb-5 shrink-0">
+                <Lock className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--dl-warning)' }} aria-hidden="true" />
+                <div>
+                  <span className="font-bold" style={{ color: 'var(--dl-text-hi)' }}>Draws are locked</span>{' '}
+                  — no new draw can be started. Contact the administrator. A draw already in progress can still be finished.
+                </div>
+              </div>
             )}
 
             {/* Unmapped Retailers Warning Banner */}

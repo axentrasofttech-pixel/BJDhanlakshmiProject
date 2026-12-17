@@ -34,6 +34,7 @@ import Confetti from '../../components/draw/Confetti';
 import SpinWheel, { WheelSegment } from '../../components/draw/SpinWheel';
 import { resolvePrizeImage } from '../LiveScreen';
 import { levelLabel } from '../../utils/levelLabels';
+import { useDrawsLocked, isDrawsLockedResponse, DRAWS_LOCKED_UI_MESSAGE } from '../../hooks/useDrawsLocked';
 
 const getStoredAdminToken = () => {
   if (typeof window === 'undefined') return '';
@@ -102,6 +103,8 @@ export default function AdminLiveScreenControlRoom() {
   const [showConfetti, setShowConfetti] = useState<boolean>(false);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [isReverting, setIsReverting] = useState<boolean>(false);
+  // DRAW LOCK (DB-only, server answers 423): Revert is disabled while locked
+  const { drawsLocked, refreshDrawsLocked } = useDrawsLocked();
 
   // Audio & Fullscreen
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -666,6 +669,7 @@ export default function AdminLiveScreenControlRoom() {
         body: JSON.stringify({ batchId: bId, reason: confirmReason })
       });
       const data = await res.json();
+      if (isDrawsLockedResponse(res.status, data)) refreshDrawsLocked();
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Failed to revert batch.');
       }
@@ -1126,9 +1130,9 @@ export default function AdminLiveScreenControlRoom() {
               {(activeBatch?.batch_id || scopePreview?.completed_batch?.batch_id) && (
                 <button
                   onClick={handleRevertBatch}
-                  disabled={isReverting || isSpinning}
+                  disabled={isReverting || isSpinning || Boolean(drawsLocked)}
                   className="text-rose-400 hover:text-rose-300 flex items-center gap-1 transition px-2.5 py-1 rounded bg-rose-950/40 border border-rose-800/40"
-                  title="Revert this batch and atomically restore coupons & prize inventory"
+                  title={drawsLocked ? DRAWS_LOCKED_UI_MESSAGE : 'Revert this batch and atomically restore coupons & prize inventory'}
                 >
                   {isReverting ? (
                     <RotateCw className="w-3 h-3 animate-spin" />

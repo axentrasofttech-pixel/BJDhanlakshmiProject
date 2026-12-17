@@ -69,6 +69,14 @@ export async function initSystemSettings(pool: any): Promise<SystemSettingsState
         ('pause_operations', '0', 'Pause Registrations & Coupon Operations lockdown flag');
     `);
 
+    // 2a. DRAW LOCK row (src/server/drawLock.ts): seeded LOCKED, never overwritten here. It is not part of
+    //     this cache or of updateSystemSettings: only the database changes it, and every draw/revert reads it
+    //     fresh from the database.
+    await pool.query(`
+      INSERT IGNORE INTO \`system_settings\` (\`setting_key\`, \`setting_value\`, \`description\`)
+      VALUES ('draws_locked', '1', 'DRAW LOCK: 1 = draws and reverts refused (HTTP 423), 0 = allowed. Change in the DB only.');
+    `);
+
     // 2b. Ensure updated_by column exists even if table was created in an earlier migration
     try {
       const [colRows]: any = await pool.query(

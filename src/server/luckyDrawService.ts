@@ -58,6 +58,7 @@ import {
 } from './zsmSubDraw';
 import { isLevelOrderEnforced } from './drawLevelOrder';
 import { diamondDisplayName } from '../utils/diamondName';
+import { assertDrawsUnlocked } from './drawLock';
 
 // ---------------------------------------------------------------- Diamond order (always on)
 
@@ -2862,6 +2863,10 @@ async function executePoolSelectionAndInsert(
   }
 ) {
   const { drawLevel, zsmId, scopeId, adminUserId, preview, isDiamond1, conflicts, completeImmediately } = params;
+
+  // DRAW LOCK (authoritative): the only code that creates a batch, its winners and takes stock. Read
+  // fresh inside the draw transaction, after GET_LOCK('dhanlakshmi_draw_global'), with FOR UPDATE.
+  await assertDrawsUnlocked(connection, { forUpdate: true });
   const subDraw = normalizeSubDraw(drawLevel, preview?.sub_draw);
   const subCol = await hasSubDrawColumn(connection);
   const subColSql = subCol ? ', sub_draw' : '';
@@ -3207,6 +3212,10 @@ export async function createDrawBatch(
       }
     }
 
+    // DRAW LOCK: a NEW batch is refused while draws are locked (resuming the IN_PROGRESS batch above
+    // stays allowed). Fresh DB read; checked again inside the draw transaction.
+    await assertDrawsUnlocked(pool);
+
     // Preview & Eligibility Checks
     const preview = await previewDrawScope(pool, drawLevel, zsmId, scopeId, conflicts, subDraw);
     if (preview.is_locked) {
@@ -3467,6 +3476,10 @@ export async function executeCompleteDrawBatch(
         message: `Draw already completed for this scope (Batch: ${existing.batch_id}). Showing completed results.`
       };
     }
+
+    // DRAW LOCK: a NEW batch is refused while draws are locked (completing the IN_PROGRESS batch and
+    // showing a COMPLETED one above stay allowed). Fresh DB read; checked again inside the transaction.
+    await assertDrawsUnlocked(pool);
 
     // Preview & Validation Checks
     const preview = await previewDrawScope(pool, drawLevel, zsmId, scopeId, conflicts, subDraw);
@@ -5046,6 +5059,10 @@ export async function revertDrawBatchOnConnection(
   options?: { adminName?: string; revertScope?: 'BATCH' | 'LOCATION' | 'LEVEL' }
 ): Promise<RevertDrawBatchResult> {
 
+  // DRAW LOCK (authoritative): the only code that moves winners to winners_reverted and returns prize
+  // stock. Read fresh inside the revert transaction with FOR UPDATE.
+  await assertDrawsUnlocked(connection, { forUpdate: true });
+
   // Double-check batch exists and is not already reverted inside transaction
   const [[lockedBatch]]: any = await connection.query(
     'SELECT * FROM draw_batches WHERE batch_id = ? FOR UPDATE',
@@ -5274,6 +5291,8 @@ export async function revertDrawBatch(
   reason?: string,
   options?: { adminName?: string; revertScope?: 'BATCH' | 'LOCATION' | 'LEVEL' }
 ): Promise<RevertDrawBatchResult> {
+  // DRAW LOCK: refuse before anything else (fresh DB read); checked again inside the transaction
+  await assertDrawsUnlocked(pool);
   await ensureDrawRevertSchema(pool);
 
   // 1. Find the batch first to get draw_level and scope_id for locking

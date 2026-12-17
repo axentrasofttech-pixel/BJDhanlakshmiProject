@@ -97,6 +97,16 @@ HAVING COUNT(*) > 1;
 
 - Ensure `20261204_001_zsm_separate_sub_draw.up.sql` (`sub_draw` + THAR breakdown), `20261207_001_winner_sms_log.up.sql`, and `20261208_001_winner_sms_provider_fields.up.sql` are already applied (verify via Step 2.1).
 - **`20261209_001_preassigned_vehicle_slots` and `20261214_001_add_alto_slot_4` are no longer required.** The pre-assigned winner feature was removed: the application does not read or write `preassigned_prize_slots`, `preassigned_prize_slot_audits`, `winners.preassigned_slot_id` or `winners.is_preassigned`, and every draw is random (`HMAC-SHA256-REJECT-V2-LOAN`). Do not apply them to a database that does not have them. Where they are already applied, the schema is left in place (existing rows stay intact) until a separate DB clean-up decision.
+- **Apply `20261217_001_draws_locked.up.sql` (DRAW LOCK).** It adds the row `system_settings.draws_locked = '1'`: draws are **LOCKED** after it runs. While locked, the server refuses every new draw batch (Silver, Gold, Platinum, Diamond 116 prizes, Thar; wheel, single-click and workflow paths) and every revert / Revert ALL / level reset with HTTP `423` "Draws are locked. Contact the administrator." A batch already IN_PROGRESS can still be resumed and finished, and everything can still be viewed and exported. The lock can **only** be changed in the database (no admin button, no API); the server reads it fresh on every draw/revert, so no restart is needed. A missing row also counts as locked, and the server re-creates the row as `'1'` at start-up if it is missing.
+
+  ```sql
+  -- Check
+  SELECT setting_value, updated_at FROM system_settings WHERE setting_key = 'draws_locked';
+  -- UNLOCK (allow draws and reverts), e.g. at the start of the live event
+  UPDATE system_settings SET setting_value = '0' WHERE setting_key = 'draws_locked';
+  -- LOCK again
+  UPDATE system_settings SET setting_value = '1' WHERE setting_key = 'draws_locked';
+  ```
 - If upgrading from an older pre-2026-12-02 database, review `migrations/MIGRATION_ORDER.md` and `release/deploy_migrations.sql` + `release/server_update_FINAL.sql` before applying.
 - **Note on `20261209_001_preassigned_vehicle_slots.up.sql`:** Creates `preassigned_prize_slots` (5 slots: Alto 1–3, Thar 1–2 initialized as `UNASSIGNED`) and `preassigned_prize_slot_audits`, plus additive columns on `winners` and `winners_reverted`. It does **not** touch existing winners, coupons, customers, or `zsm_prize_inventory`.
 
@@ -218,6 +228,10 @@ Verify every critical workflow after PM2 restart:
    - Verify the Draw Page layout matches the original design with matching left & right fast-scrolling vertical loan-number reels displaying distinct non-duplicate numbers.
    - Confirm Thar draws show unmasked `BR...` loan numbers in both reels while non-Thar draws stay masked.
    - Confirm `/assets/videos/thar.mp4` and `/assets/videos/alto.mp4` return `200` and play only **after** the winner is declared and persisted.
+5. **Draw Lock:**
+   - `curl -s https://YOUR_DOMAIN/api/draw/lock-status` → `{"draws_locked":true,...}` right after the migration.
+   - With the lock on, `/admin/draws` and `/admin/draw-revert` show the **Draws are locked** banner, START DRAW and every Revert button are disabled, and a direct API call (e.g. `POST /api/draw/batch/create`) answers `423`.
+   - Run the UNLOCK SQL above only when draws should be allowed; `/api/draw/lock-status` shows `false` within seconds and the banner disappears (no restart).
 
 ---
 

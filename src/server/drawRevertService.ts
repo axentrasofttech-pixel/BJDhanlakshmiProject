@@ -9,6 +9,7 @@ import {
   RevertDrawBatchResult,
 } from './luckyDrawService';
 import { levelLabel } from '../utils/levelLabels';
+import { assertDrawsUnlocked, isDrawsLockedError } from './drawLock';
 
 export type TestClassification = 'VERIFIED_TEST' | 'MIXED_TEST' | 'PRODUCTION';
 export type RevertMode = 'BATCH' | 'LOCATION' | 'LEVEL';
@@ -437,6 +438,8 @@ export async function executeRevertOperation(
     reason: string;
   }
 ) {
+  // DRAW LOCK: refuse before anything is written (no FAILED audit row); every batch revert checks again
+  await assertDrawsUnlocked(pool);
   await ensureDrawRevertSchema(pool);
 
   const cleanReason = String(params.reason || '').trim();
@@ -469,6 +472,8 @@ export async function executeRevertOperation(
       });
       revertedResults.push(res);
     } catch (err: any) {
+      // Locked before the first batch: nothing was reverted and nothing is written
+      if (isDrawsLockedError(err) && revertedResults.length === 0) throw err;
       // Record failed attempt in audit log and abort cleanly
       await pool.query(
         `INSERT INTO draw_revert_audit_logs
@@ -496,6 +501,7 @@ export async function executeRevertOperation(
           : err.message;
       const wrapped: any = new Error(partialMsg);
       wrapped.revertedBatches = revertedResults;
+      if (isDrawsLockedError(err)) wrapped.code = (err as any).code; // still answered as 423
       throw wrapped;
     }
   }
@@ -783,6 +789,8 @@ export async function executeLevelResetAll(
     adminIp: string;
   } & LevelResetScopeOptions
 ) {
+  // DRAW LOCK: refuse before anything else (fresh DB read); checked again inside the transaction
+  await assertDrawsUnlocked(pool);
   await ensureDrawRevertSchema(pool);
   const levels = levelResetLevels(params.drawLevel);
   const level = levels[0];
@@ -809,6 +817,8 @@ export async function executeLevelResetAll(
     lockHeld = true;
     await conn.beginTransaction();
     try {
+      // DRAW LOCK (authoritative): after GET_LOCK('dhanlakshmi_draw_global'), inside the transaction
+      await assertDrawsUnlocked(conn, { forUpdate: true });
       const targets = await loadLevelResetTargets(conn, levels, scopeOpts, true);
       if (!targets.length) {
         throw new Error(`Nothing to revert: no COMPLETED or IN_PROGRESS ${levels.map((lv) => levelLabel(lv)).join('/')} batches.`);
